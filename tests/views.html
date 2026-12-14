@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florarium | Wallpaper and encyclopedia checks</title>
+<link rel="icon" href="../bloom.svg">
+<style>
+  body { margin: 2vw; background: #060907; color: #9bf3cf; font: 14px/1.6 monospace; }
+  h1 { font: 26px Georgia, serif; color: white; }
+  iframe { width: min(95vw, 980px); height: min(70vh, 680px); border: 1px solid #345; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>Wallpaper and encyclopedia checks</h1>
+<pre id="result" role="status"></pre>
+<iframe title="Test studio"></iframe>
+<script type="module">
+  import { flowers } from '../js/flowers/index.js';
+  import { botany } from '../js/botanical-records.js';
+
+  const stage = document.querySelector('iframe');
+  const output = document.querySelector('#result');
+  const report = text => { output.textContent += text + '\n'; };
+  const get = id => stage.contentDocument.getElementById(id);
+  const click = id => get(id).click();
+  const input = (id, value) => {
+    get(id).value = value;
+    get(id).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  function assert(value, reason) {
+    if (!value) throw new Error(reason);
+  }
+  async function until(condition, reason) {
+    const end = performance.now() + 20000;
+    while (!condition()) {
+      assert(performance.now() < end, reason);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+
+  // Sample the rendered grain layer, including its orientation and opacity.
+  function sample(image) {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = 48;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // Copy native-resolution scanlines. Downsampling an ImageBitmap and a
+    // GPU canvas can use different resampling filters in the same browser.
+    for (let i = 0; i < 48; i++) {
+      ctx.drawImage(image, 0, Math.floor(i * image.height / 48), image.width, 1, 0, i, image.width, 1);
+    }
+    return ctx.getImageData(0, 0, canvas.width, 48).data;
+  }
+  const populated = pixels => pixels.some((c, i) => i % 4 !== 3 && c > 40);
+  const ready = (w, h) => until(() => !get('export').disabled && get('print').width === w &&
+    get('print').height === h, 'Full preview failed at ' + w + ' × ' + h);
+
+  async function run() {
+    stage.src = '../';
+    await until(() => get('flower')?.ariaLabel.startsWith('Lily ('), 'Flower Studio failed to start');
+    if (!get('pause').classList.contains('active')) click('pause');
+    const canvas = get('flower'), gl = canvas.getContext('webgl');
+    const viewport = gl.getParameter(gl.VIEWPORT).join();
+    const anchor = stage.contentWindow.HTMLAnchorElement.prototype;
+    const original = anchor.click;
+    let download;
+    // Capture the actual file entirely in this test page, without writing it to disk.
+    anchor.click = function () { download = this; };
+    async function checkFormat(format, name) {
+      input('format', format);
+      download = null;
+      const expected = sample(get('print'));
+      click('export');
+      await until(() => download, 'No ' + format + ' file');
+      const file = await (await fetch(download.href)).blob();
+      const bitmap = await createImageBitmap(file);
+      assert(download.download === name + '.' + format, 'Unexpected filename ' + download.download);
+      assert(file.type === 'image/' + format, 'Wrong encoding');
+      assert(bitmap.width === get('print').width && bitmap.height === get('print').height, 'Wrong resolution');
+      const actual = sample(bitmap);
+      bitmap.close();
+      assert(populated(actual), 'Image is empty');
+      let error = 0;
+      for (let i = 0; i < actual.length; i++) error += Math.abs(actual[i] - expected[i]);
+      assert(error / actual.length < (format === 'png' ? 1 : 10), 'Export differs from preview by ' + error / actual.length);
+      if (get('background').value === 'transparent') {
+        assert(!actual[3] && actual.some((c, i) => i % 4 === 3 && c > 0 && c < 255), 'Missing transparency');
+      } else assert(actual[3] === 255, 'Opaque background missing');
+      report('PASS ' + download.download);
+    }
+    try {
+      input('density', 0.74);
+      click('wallpaper');
+      await ready(1920, 1080);
+      assert(get('paper-density').value === '74', 'Studio settings were lost');
+      assert(get('preset').options.length === 14, 'Missing presets');
+      input('preset', '5120x1440');
+      input('background', 'transparent');
+      click('device');
+      click('guides');
+      await ready(5120, 1440);
+      await checkFormat('png', 'lily-5120x1440');
+      input('paper-width', 16385);
+      assert(get('export').disabled, 'Oversize export allowed');
+      input('background', 'gradient');
+      input('paper-width', 1353);
+      input('paper-height', 781);
+      click('swap');
+      for (const id of ['light-bloom', 'glow', 'vignette']) click(id);
+      await ready(781, 1353);
+      await checkFormat('jpeg', 'lily-781x1353');
+      if (get('format').querySelector('[value=webp]')) await checkFormat('webp', 'lily-781x1353');
+      get('paper').close();
+      await until(() => get('print').width === 1, 'Wallpaper did not close');
+      assert(gl.getParameter(gl.VIEWPORT).join() === viewport && get('pause').classList.contains('active'),
+        'Studio viewport or pause state changed');
+
+      click('encyclopedia');
+      for (const flower of flowers) {
+        const entry = botany[flower.id];
+        assert(entry.scientific === flower.species, 'Mismatched record for ' + flower.name);
+        await until(() => get('model-status').hidden, 'Model failed for ' + flower.id);
+        assert(get('plant-name').textContent === entry.common && populated(sample(get('specimen'))), 'Wrong or empty model');
+        assert(get('notes').children.length === 10 && entry.references.length >= 2 &&
+          entry.references.every(([, link]) => new URL(link).protocol === 'https:'), 'Incomplete entry');
+        report('PASS ' + entry.common);
+        click('next-plant');
+      }
+      get('book').close();
+      await new Promise(resolve => get('book').addEventListener('close', resolve, { once: true }));
+      click('garden-mode');
+      await until(() => canvas.ariaBusy === 'false', 'Garden failed to load');
+      input('garden-bloom', 0.54);
+      click('wallpaper');
+      await ready(1920, 1080);
+      input('preset', '3440x1440');
+      await ready(3440, 1440);
+      const name = [...get('objects').children].map(row => row.firstChild.textContent.toLowerCase().replaceAll(' ', '-'));
+      await checkFormat('png', 'garden-' + name.join('-') + '-3440x1440');
+      get('paper').close();
+      await until(() => get('print').width === 1, 'Garden wallpaper did not close');
+      assert(get('garden-bloom').value === '0.54' && gl.getError() === gl.NO_ERROR, 'Garden or GL state changed');
+      report('PASS Studio restoration');
+    } finally {
+      anchor.click = original;
+    }
+  }
+  run().catch(error => { report('FAIL ' + error.message); console.error(error); });
+</script>
+</html>

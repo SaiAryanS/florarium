@@ -142,5 +142,5 @@ export function createStudio(onChange, resize, reduced) {
     refresh();
     return current;
   }
-  return { select, open, preferences, advanceBloom, get active() { return !panel.hidden; } };
+  return { select, open, preferences, advanceBloom, get replaying() { return replaying; }, get active() { return !panel.hidden; } };
 }

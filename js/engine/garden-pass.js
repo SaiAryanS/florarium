@@ -49,12 +49,12 @@ export function createGardenPass(gl, u, drawBatch, setTint) {
     gl.uniform1f(u.Asp, camera.aspect);
     gl.uniform1f(u.F, 12 / camera.half);
     gl.uniform1f(u.Offset, 0);
-    gl.uniform1f(u.Density, 1);
     gl.uniform1f(u.Progress, 0);
     const fraction = items.length > 14 ? 0.25 : items.length > 5 ? 0.5 : 1;
     const coverage = 1.18 / Math.pow(fraction, 0.24);
     // Draw opaque grains of every instance before any translucent details.
     for (let pass = 0; pass < 2; pass++) {
+      gl.uniform1f(u.Density, pass ? 1 : (camera.density ?? 1));
       if (pass && !picking) {
         gl.enable(gl.BLEND);
         gl.depthMask(false);
@@ -76,7 +76,7 @@ export function createGardenPass(gl, u, drawBatch, setTint) {
           const id = index + 1;
           gl.uniform4f(u.Pick, (id & 15) / 15, (id >> 4 & 15) / 15, (id >> 8 & 15) / 15, 1);
         }
-        const point = (view.pointSize ?? 2.5) * gl.drawingBufferHeight / 900;
+        const point = (view.pointSize ?? 2.5) * (camera.height ?? gl.drawingBufferHeight) / 900;
         gl.uniform1f(u.Ps, Math.max(1.35, point * Math.sqrt(scale * 2.5 / camera.half) * coverage));
         if (!pass) {
           drawBatch(scene.points, gl.POINTS, 1, 0, false, Math.ceil(scene.points.count * fraction));

@@ -1,4 +1,8 @@
 export const vertexShader = `
+#ifdef PRINT
+uniform vec4 uCrop;
+uniform float uBrightness;
+#endif
 attribute vec3 aPos;
 attribute vec4 aInk;
 attribute vec4 aBud, bBud;
@@ -149,6 +153,10 @@ void main() {
   gl_Position = vec4(q.x*uF/uAsp, (q.y + uOffset)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = size * 6.0 / w;
   vC = vec4(ink, opacity * (1.0 - 0.45*tip));
+  #ifdef PRINT
+  gl_Position.xy = gl_Position.xy * uCrop.xy + uCrop.zw * gl_Position.w;
+  vC.rgb *= uBrightness;
+  #endif
   if (uPick.a > 0.0) {
     // Hidden veins and threads must not intercept presses on a closed bud.
     if (opacity < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

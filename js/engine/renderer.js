@@ -3,11 +3,11 @@ import { randomSource, rotation, smooth } from './math.js';
 import { createGardenPass } from './garden-pass.js';
 import { vertexShader, fragmentShader } from './shaders.js';
 
-function createProgram(gl) {
+function createProgram(gl, print) {
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fragmentShader]]) {
     const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
+    gl.shaderSource(shader, print ? '#define PRINT\n' + source : source);
     gl.compileShader(shader);
     gl.attachShader(program, shader);
     gl.deleteShader(shader);
@@ -20,11 +20,11 @@ function createProgram(gl) {
   return program;
 }
 
-export function createRenderer(canvas) {
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: false, depth: true });
+export function createRenderer(canvas, print = false) {
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: print, premultipliedAlpha: true, depth: true });
   if (!gl) throw new Error('WebGL is unavailable. Enable hardware acceleration or try another browser.');
 
-  const program = createProgram(gl);
+  const program = createProgram(gl, print);
   gl.useProgram(program);
   const attributes = names => names.map(name => gl.getAttribLocation(program, name));
   const source = attributes(['aPos', 'aInk', 'aBud', 'aArc']);
@@ -40,8 +40,13 @@ export function createRenderer(canvas) {
   gl.vertexAttrib4f(link, 0, 0, 0, 0);
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
-  gl.clearColor(0, 0, 0, 1);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.clearColor(0, 0, 0, print ? 0 : 1);
+  if (print) {
+    u.Crop = gl.getUniformLocation(program, 'uCrop');
+    u.Brightness = gl.getUniformLocation(program, 'uBrightness');
+    // The transparent canvas contains premultiplied colour, including fine strokes.
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  } else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
   function resize() {
     const w = Math.max(1, canvas.clientWidth);
@@ -159,8 +164,8 @@ export function createRenderer(canvas) {
     }
   }
 
-  function draw(scene, view = {}, time, x, y, settings = {}, orbit = 0, transition) {
-    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+  function draw(scene, view = {}, time, x, y, settings = {}, orbit = 0, transition, surface = {}) {
+    const width = surface.width ?? gl.drawingBufferWidth, height = surface.height ?? gl.drawingBufferHeight;
     const aspect = width / height;
     const to = transition?.view ?? view;
     const next = transition?.settings ?? settings;
@@ -201,7 +206,29 @@ export function createRenderer(canvas) {
     if (transition) details(transition.scene, to, next, smooth(0.78, 1, progress));
   }
 
-  resize();
-  return { resize, upload, draw, dispose, ...createGardenPass(gl, u, drawBatch, setTint) };
+  const renderer = { resize, upload, draw, dispose, ...createGardenPass(gl, u, drawBatch, setTint) };
+  if (!print) resize();
+  else {
+    renderer.tileLimit = Math.min(2048, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+      ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+    renderer.startTile = (w, h, width, height, x, y, brightness) => {
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h || gl.isContextLost()) {
+        throw new Error('The graphics surface is unavailable. Close and reopen this view.');
+      }
+      gl.viewport(0, 0, w, h);
+      // Transform clip coordinates from the full projection to this top-left tile.
+      gl.uniform4f(u.Crop, width / w, height / h, (width - 2 * x) / w - 1, 1 - (height - 2 * y) / h);
+      gl.uniform1f(u.Brightness, brightness);
+    };
+    renderer.check = () => {
+      if (gl.isContextLost()) throw new Error('Graphics interrupted. Close and reopen this view.');
+      if (gl.getError() !== gl.NO_ERROR) {
+        throw new Error('Insufficient graphics resources. Try a smaller image or fewer plants.');
+      }
+    };
+  }
+  return renderer;
 }
 

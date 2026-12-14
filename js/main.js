@@ -2,16 +2,21 @@ import { createRenderer } from './engine/renderer.js';
 import { setupSelector } from './selector.js';
 import { smooth } from './engine/math.js';
 import { createGarden } from './garden.js';
+import { openBook } from './encyclopedia.js';
+import { openWallpaper } from './wallpaper.js';
 import { createStudio } from './studio.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const canvas = document.querySelector('#flower');
 const cinema = document.querySelector('#cinema');
 const pause = document.querySelector('#pause');
+const wallpaper = document.querySelector('#wallpaper');
+const encyclopedia = document.querySelector('#encyclopedia');
 const fullscreen = document.querySelector('#fullscreen');
 const status = document.querySelector('#status');
 
 const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+let viewing = false, cameraPan = 0, cameraTilt = 0, cameraYaw = 0;
 let renderer, worker, scene, visible, selected, selector;
 let cinematic = false, restoreStudio = false, cycleTime = 0, cameraTime = 0, cameraWeight = 0;
 let generating = false, garden, inGarden = false, restorePanel = false;
@@ -24,7 +29,7 @@ function message(text = '') {
 }
 
 function requestDraw() {
-  if (!pending && !document.hidden && renderer && (scene || inGarden)) {
+  if (!viewing && !pending && !document.hidden && renderer && (scene || inGarden)) {
     pending = requestAnimationFrame(draw);
   }
 }
@@ -59,6 +64,8 @@ function draw(now) {
 
   const pan = cameraWeight * 0.54 * Math.sin(cameraTime * 0.163);
   const tilt = cameraWeight * 0.62 * Math.sin(cameraTime * 0.19);
+  cameraPan = pan;
+  cameraTilt = tilt;
   if (inGarden) {
     const populated = garden.draw(paused ? 0 : dt, pan, 0.16 * tilt);
     if (!paused && populated) requestDraw();
@@ -70,6 +77,7 @@ function draw(now) {
   pointer.x += (pointer.tx - pointer.x) * ease;
   pointer.y += (pointer.ty - pointer.y) * ease;
   const yaw = transition ? Math.atan2(Math.sin(orbit), Math.cos(orbit)) * (1 - smooth(0, 1, transition.progress)) : orbit;
+  cameraYaw = yaw + pan;
   renderer.draw(scene, visible.view, time, pointer.x, pointer.y + tilt, settings, yaw + pan, transition);
   const moving = Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.0001;
   if (!paused || moving) requestDraw();
@@ -101,6 +109,7 @@ function arrive() {
   if (scene) renderer.dispose(scene);
   scene = transition.scene;
   visible = transition.flower;
+  wallpaper.disabled = encyclopedia.disabled = false;
   settings = visible.settings;
   transition = null;
   orbit = 0;
@@ -112,6 +121,7 @@ function arrive() {
 function switchMode(toGarden) {
   if (!garden || cinematic || inGarden === toGarden) return;
   inGarden = toGarden;
+  wallpaper.disabled = encyclopedia.disabled = !inGarden && !visible;
   selector.close(false);
   if (inGarden) {
     restorePanel = studio.active;
@@ -129,16 +139,43 @@ function switchMode(toGarden) {
   resize();
 }
 
+function openView(open, catalog) {
+  if (viewing || !renderer || (!inGarden && !visible)) return;
+  selector.close(false);
+  const source = inGarden ? garden.snapshot(cameraPan, cameraTilt * 0.16) : {
+    name: transition ? visible.name + ' to ' + transition.flower.name : visible.name,
+    replaying: studio.replaying, flower: visible, settings: { ...settings }, time, x: pointer.x, y: pointer.y + cameraTilt, orbit: cameraYaw,
+    transition: transition && { flower: transition.flower, settings: { ...transition.settings },
+      view: transition.view, progress: transition.progress },
+  };
+  source.paused = paused;
+  viewing = true;
+  stopDrawing();
+  function resume() {
+    viewing = false;
+    requestDraw();
+  }
+  try {
+    open(source, resume, catalog);
+  } catch (error) {
+    resume();
+    message(error.message);
+  }
+}
+
 function start() {
   renderer = createRenderer(canvas);
   garden?.restore(renderer);
+  if (inGarden) wallpaper.disabled = encyclopedia.disabled = false;
   worker = new Worker(new URL('./generate-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data: { catalog, id, geometry } }) => {
     if (catalog) {
       if (selected) select(selected); // Rebuild after context restoration.
       else {
-        selector = setupSelector(catalog, select, () => !inGarden);
+        selector = setupSelector(catalog, select, () => !inGarden && !viewing);
         garden = createGarden(canvas, catalog, renderer, requestDraw, resize, message);
+        encyclopedia.onclick = () => openView(openBook, catalog);
+        wallpaper.onclick = () => openView(openWallpaper, catalog);
         document.querySelector('#garden-mode').disabled = false;
       }
       return;
@@ -249,6 +286,7 @@ function init() {
     worker = null;
     generating = false;
     garden?.lost();
+    wallpaper.disabled = encyclopedia.disabled = true;
     renderer = transition = visible = scene = null;
     message('Waiting for WebGL to recover…');
   });
@@ -274,7 +312,7 @@ function init() {
     resize();
   });
   window.addEventListener('keydown', event => {
-    if (event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (viewing || event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
     if (event.target.closest('dialog[open]') || event.target.matches('#garden input')) return;
     if (event.key.toLowerCase() === 'c' || (cinematic && event.key === 'Escape')) {
       setCinema(!cinematic);
@@ -286,7 +324,7 @@ function init() {
       return;
     }
     if (event.target.matches('input') || event.target.closest('#studio')) return;
-    if (event.key === ' ' && event.target.closest('#modes [aria-pressed="false"], #garden, #layers')) return;
+    if (event.key === ' ' && event.target.closest('#modes [aria-pressed="false"], #modes [aria-haspopup], #garden, #layers')) return;
     if (event.key === ' ') {
       event.preventDefault();
       togglePause();

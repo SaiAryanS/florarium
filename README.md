@@ -1,6 +1,6 @@
 # Florarium v2.0 — The Garden Update
 
-Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Switch workspaces at the top of the page. The composition and studio settings stay in memory until the page reloads.
+Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Open **Wallpaper Studio** to export either workspace, or browse all eleven interactive models in the **Botanical Encyclopedia**. Switch workspaces at the top of the page. The composition and studio settings stay in memory until the page reloads.
 
 ## Run locally
 
@@ -74,6 +74,32 @@ The first visit opens an editable arrangement of the three orchids. Choose **Cle
 | Inspect the scene | Drag empty space to orbit. Scroll or use − and + to zoom. Press the zoom percentage to restore the original camera. |
 | Clear | Choose **Clear garden** and confirm. Cancel or Escape preserves every plant. |
 
+### Wallpaper Studio
+
+Open **Wallpaper** (the landscape icon) from either workspace. The preview starts frozen at the current flower or garden pose. It keeps the original colours, bloom progress, camera angle and animation time, including a paused particle transition. The subject is framed for the new aspect ratio. Edits here and playback in this view are local to the wallpaper.
+
+| Action | Input |
+| --- | --- |
+| Choose a size | Select a preset, or enter a custom width and height in pixels. The double arrow swaps the axes. |
+| Orbit | Drag the image in Orbit mode or focus it and use the arrow keys. |
+| Pan | Choose Pan or hold Shift while dragging or using the arrow keys. |
+| Zoom | Scroll over the image or use the Zoom slider. Reset view returns to the incoming camera. |
+| Adjust appearance | Change density, brightness and background. Bloom adds light around highlights, Glow adds a wider halo and Vignette darkens edges. |
+| Pick a frame | Choose Play and then Freeze. Export also captures a moving preview at its current pose. |
+| Check placement | Device frame and Safe area are approximate visual guides. Preview hides the interface and guides. Tap the image or press Escape to return. |
+| Download | Select PNG, JPEG or WebP where available. JPEG and WebP have adjustable quality. Transparency selects PNG. |
+| Return | Use × or Escape. The original studio retains its camera, playback and edits. |
+
+Desktop presets cover Full HD, QHD, 4K UHD, 3440 × 1440 and 5120 × 1440. Apple presets cover both MacBook Air sizes, 14- and 16-inch MacBook Pro, iPhone 16 Pro and 10.9-inch iPad Air. Square and portrait presets are also available.
+
+Custom sizes accept whole numbers from 64 to 16,384 pixels on each axis, up to 24 megapixels total to bound canvas and encoding memory. Browser and device limits can be lower. Reduce the size if the browser cannot allocate or encode the image. File names include the flower or garden and its dimensions. The device surround, safe area, transparency grid and controls never enter the file.
+
+### Botanical Encyclopedia
+
+Choose **Encyclopedia** (the book icon) to study the active species or the selected garden plant in its original colours. Use the index and search by name, scientific name or family on wide screens. Smaller layouts offer a drop-down and previous/next buttons. Left and right arrows browse entries. When the model has focus, the arrows turn it instead. Drag to rotate, scroll to zoom or pause to examine the details.
+
+Each entry includes the family, geographical range, flowering season, colours, identifying features, cultural associations, a field note and linked references. Flowering times vary with climate and cultivation. The model and text load locally. Opening a reference visits the publisher in a new tab.
+
 ## Collection
 
 The botanical links lead to NC State Extension's photo galleries. They were used to compare the silhouettes, petal folds, foliage and flower centres during development. The engine does not load the photographs.
@@ -102,6 +128,9 @@ The original [lily.html](lily.html) and [preview](preview.png) remain available 
 | [studio.js](js/studio.js) | Studio controls, per-species profiles, shared playback options and bloom progress |
 | [garden.js](js/garden.js), [garden.css](garden.css) | Composition, plant list, independent edits, camera input and lifetime of shared garden buffers |
 | [garden-pass.js](js/engine/garden-pass.js) | Model and camera matrices, depth-aware drawing and picking |
+| [wallpaper.js](js/wallpaper.js), [views.css](views.css) | Resolution presets, camera controls, framing guides, image encoding and responsive layouts |
+| [preview.js](js/engine/preview.js), [finish.js](js/engine/finish.js) | Isolated preview renderer, tiled projection, transparency, lighting and background composition |
+| [encyclopedia.js](js/encyclopedia.js), [botanical-records.js](js/botanical-records.js) | Interactive specimens, local botanical records and references keyed by generator ID |
 | [main.js](js/main.js) | Workspace switching, selection, animation clocks, transitions, cinematic camera, pointer input, pause, fullscreen and context recovery |
 | [flowers/index.js](js/flowers/index.js) | Ordered registry of generator modules. The worker sends the UI only names, IDs and camera settings |
 | [generate-worker.js](js/generate-worker.js), [geometry.js](js/engine/geometry.js) | Seeded generation off the main thread and transfer of packed vertex arrays |
@@ -132,11 +161,20 @@ Each instance owns its name, transform, 4 × 4 model matrix, bloom progress, tin
 
 A pointer press renders instance IDs into a temporary 15 × 15 pixel framebuffer with its own depth attachment. The closest visible sample identifies the plant. Dragging uses the inverse camera rotation at the selected depth. The renderer releases the picking attachments after the press. Removing the last instance of a variety frees its garden buffers. Clearing or leaving Garden Studio releases all garden buffers. Re-entering rebuilds the saved in-memory composition.
 
+### Preview and export rendering
+
+Both views suspend the active studio clock and use a separate WebGL context on a detached canvas. A module worker rebuilds the deterministic geometry once per distinct species in the view. Garden copies share the same buffers and keep their own matrices, bloom values, tints and phases. Closing the view stops its worker and animation, frees its buffers and releases the large image surfaces.
+
+During interaction the wallpaper uses a smaller live rendering. When the camera settles on a frozen frame, the renderer projects every point and line at the requested pixel dimensions. The print shader crops that projection into overlapping tiles bounded by the device limits and 2048 pixels per side. All tiles use one clock and point scale. The overlap preserves particles at the edges.
+
+The renderer blends into premultiplied transparent tiles. The browser copies the tiles into a top-left-oriented 2D canvas, then applies light effects and the backdrop across the assembled image. The encoder uses this full-resolution canvas directly. The main studio's drawing buffer, camera and viewport stay independent.
+
 ### Add another generator
 
 1. Create a module under `js/flowers/` that exports an object with `id`, `name`, `species`, `seed` and `generate(g)`. See [lotus.js](js/flowers/lotus.js) for an example.
 2. Register it in [flowers/index.js](js/flowers/index.js). The list and worker use the same order.
-3. Optionally tune `view` for framing, point size, motion and opacity. Set `pointCapacity` near the expected grain count to avoid reallocating the point buffer during generation.
+3. Add a matching ID in [botanical-records.js](js/botanical-records.js) for the encyclopedia, including the sources used.
+4. Optionally tune `view` for framing, point size, motion and opacity. Set `pointCapacity` near the expected grain count to avoid reallocating the point buffer during generation.
 
 The generator receives `point`, `line`, `fiber`, `fallingPoint`, `rand` and `rnd`. Positions and vectors are XYZ triples with positive Y pointing up. Colours are RGB triples in the range 0–1.
 
@@ -147,6 +185,8 @@ For direct use, call `generateFlower(flower, seed)`, pass the resulting batches 
 ## Validate
 
 Open [WebGL checks and gallery](http://127.0.0.1:8000/tests/webgl.html) with the local server running. The page renders a fixed pose for every species and should report eleven flower passes and one garden pass. Use **Review pose** to compare buds, half-open flowers, mature flowers and a studio preset. The checks cover deterministic finite geometry, original lily counts, nonempty frames, rotation, motion, tint, density, bloom, transitions in both directions, WebGL errors and buffer deletion. The garden check renders two overlapping sunflowers from one scene and verifies that selection follows depth even when draw order reverses.
+
+Open [Wallpaper and encyclopedia checks](http://127.0.0.1:8000/tests/views.html) to run the browser integration tests. They capture downloads in memory, compare decoded native-resolution scanlines with the preview, check alpha and image formats, render every encyclopedia entry and verify restoration of the studio and garden. Leave the tab visible until the studio restoration check completes.
 
 To measure performance locally, record a browser performance trace while switching through all eleven flowers. Repeat with multiple garden instances at the same window size. Compare steady frames with the middle of a transition at the same window size and display scale. Pause in mid-flight, resume and switch several times quickly to check that the latest selection settles correctly.
 

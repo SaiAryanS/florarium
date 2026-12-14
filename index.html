@@ -8,6 +8,7 @@
   <link rel="icon" href="bloom.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="garden.css">
+  <link rel="stylesheet" href="views.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
@@ -18,6 +19,14 @@
       <nav id="modes" aria-label="Workspace">
         <button id="flower-mode" aria-pressed="true">Flower Studio</button>
         <button id="garden-mode" aria-pressed="false" disabled>Garden Studio</button>
+        <button id="wallpaper" title="Wallpaper Studio" aria-label="Wallpaper Studio" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 5-6 5 6"/></svg>
+          <span>Wallpaper</span>
+        </button>
+        <button id="encyclopedia" title="Botanical Encyclopedia" aria-label="Botanical Encyclopedia" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+          <span>Encyclopedia</span>
+        </button>
       </nav>
       <div class="controls">
         <button type="button" id="layers" aria-label="Garden objects" title="Garden objects" aria-expanded="true" aria-controls="garden-panel">
@@ -146,5 +155,119 @@
     <p id="status" role="status" hidden></p>
     <noscript>Enable JavaScript to view the flowers.</noscript>
   </main>
+  <dialog id="paper" class="view" aria-labelledby="paper-title">
+    <div class="view-bar">
+      <h2 id="paper-title">Wallpaper Studio</h2>
+      <span id="paper-name"></span>
+      <button id="paper-clean" title="Hide controls and guides. Tap or press Escape to return.">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview
+      </button>
+      <button class="dismiss" aria-label="Close Wallpaper Studio" autofocus>×</button>
+    </div>
+    <div id="artboard">
+      <div id="mat">
+        <div id="frame">
+          <canvas id="print" tabindex="0" aria-label="Wallpaper preview. Drag to orbit, shift-drag to pan, scroll to zoom. Arrow keys also move the camera."></canvas>
+        </div>
+        <p role="status" id="paper-message" hidden></p>
+      </div>
+      <div class="camera-tools">
+        <button id="orbit" aria-pressed="true">Orbit</button>
+        <button id="pan" aria-pressed="false">Pan</button>
+        <button id="reframe" title="Restore the original camera">Reset view</button>
+        <button id="freeze">Play</button>
+      </div>
+    </div>
+    <div class="paper-side">
+      <div id="paper-options">
+        <fieldset>
+          <legend>Canvas</legend>
+          <select id="preset" aria-label="Resolution preset"></select>
+          <div class="row dimensions">
+            <input type="number" min="64" max="16384" id="paper-width" aria-label="Width in pixels" required>
+            ×
+            <input type="number" min="64" max="16384" id="paper-height" aria-label="Height in pixels" required> px
+            <button id="swap" title="Swap width and height" aria-label="Swap width and height">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg>
+            </button>
+          </div>
+          <div class="row">
+            <label><input id="device" type="checkbox">Device frame</label>
+            <label><input id="guides" type="checkbox">Safe area</label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Composition</legend>
+          <label>Zoom<input type="range" id="paper-zoom" min="25" max="400" value="100"><output for="paper-zoom"></output></label>
+          <label>Density<input type="range" id="paper-density" min="10" max="100" value="100"><output for="paper-density"></output></label>
+          <label>Brightness<input type="range" id="brightness" min="20" max="200" value="100"><output for="brightness"></output></label>
+        </fieldset>
+        <fieldset>
+          <legend>Atmosphere</legend>
+          <div class="row">
+            <select id="background" aria-label="Background">
+              <option value="black">Solid black</option>
+              <option value="solid">Custom colour</option>
+              <option value="gradient">Gradient</option>
+              <option value="transparent">Transparent · PNG</option>
+            </select>
+            <input type="color" id="base" value="#21342f" aria-label="Background colour" hidden>
+            <input type="color" id="end" value="#020509" aria-label="Gradient end colour" hidden>
+          </div>
+          <div class="row">
+            <label><input id="light-bloom" type="checkbox">Bloom</label>
+            <label><input id="glow" type="checkbox">Glow</label>
+            <label><input id="vignette" type="checkbox">Vignette</label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>File</legend>
+          <select id="format" aria-label="Image format">
+            <option value="png">PNG · Lossless</option>
+            <option value="jpeg">JPEG</option>
+          </select>
+          <label hidden>Quality<input id="quality" type="range" min="1" max="100" value="94"><output for="quality"></output></label>
+        </fieldset>
+      </div>
+      <div class="export-bar"><button id="export" disabled>Export wallpaper</button></div>
+    </div>
+  </dialog>
+  <dialog id="book" class="view" aria-labelledby="book-title">
+    <div class="view-bar">
+      <h2 id="book-title">Botanical Encyclopedia</h2>
+      <span id="plate"></span>
+      <button class="dismiss" aria-label="Close Botanical Encyclopedia" autofocus>×</button>
+    </div>
+    <div id="book-index">
+      <input type="search" id="book-search" placeholder="Find a plant or family" aria-label="Search by common name, scientific name or family">
+      <nav id="book-list" aria-label="Flower index"></nav>
+      <p id="no-results" hidden>No matching plants</p>
+    </div>
+    <div id="study">
+      <div class="study-nav">
+        <button id="prev-plant" aria-label="Previous entry">‹</button>
+        <select id="book-picker" aria-label="Plant"></select>
+        <button id="next-plant" aria-label="Next entry">›</button>
+      </div>
+      <div id="specimen-area">
+        <canvas id="specimen" role="img" tabindex="0" aria-label="Interactive plant"></canvas>
+        <p id="model-status" role="status"></p>
+      </div>
+      <div class="study-tools">
+        <span>Drag to rotate · Scroll to zoom</span>
+        <button id="model-reset">Reset view</button>
+        <button id="model-pause">Pause</button>
+      </div>
+    </div>
+    <article id="entry" tabindex="0" aria-labelledby="plant-name">
+      <div id="family"></div>
+      <h3 id="plant-name"></h3>
+      <i id="latin"></i>
+      <p id="traits"></p>
+      <dl id="notes"></dl>
+      <h4>References</h4>
+      <div id="sources"></div>
+    </article>
+  </dialog>
 </body>
 </html>

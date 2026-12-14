@@ -341,6 +341,13 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
 
   return {
     draw, setActive,
+    snapshot(pan, tilt) {
+      const items = instances.map(({ flower, matrix, scale, bloom, colour, phase }) =>
+        ({ flower, matrix: matrix.slice(), scale, bloom, colour, phase }));
+      return { items, yaw: yaw + pan, pitch: pitch + tilt, zoom, time: seconds,
+        name: ['Garden', ...instances.slice(0, 3).map(item => item.name)].join(' '),
+        focus: selected?.flower.id ?? instances[0]?.flower.id };
+    },
     lost() { renderer = null; release(); },
     restore(next) { renderer = next; if (active) load(); },
   };
