@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florarium | WebGL checks</title>
+<link rel="icon" href="../bloom.svg">
+<style>
+  body { margin: 3vw; background: #060907; color: #9bf3cf; font: 14px/1.6 monospace; }
+  h1 { font: 32px Georgia, serif; color: white; }
+  canvas { width: 480px; height: 420px; position: fixed; visibility: hidden; }
+  section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr)); gap: 16px; }
+  figure { background: black; margin: 0; border-radius: 16px; overflow: hidden; }
+  img { display: block; width: 100%; }
+  figcaption { padding: 12px; text-align: center; color: white; font: 16px system-ui; }
+  pre { white-space: pre-wrap; }
+  label { display: inline-flex; gap: 12px; margin-bottom: 20px; }
+  select { color: inherit; background: #121e19; font: inherit; }
+</style>
+<h1>Florarium WebGL checks</h1>
+<label>Review pose
+  <select id="pose">
+    <option value="open">Mature</option>
+    <option value="closed">Bud</option>
+    <option value="half">Half open</option>
+    <option value="studio">Studio settings</option>
+  </select>
+</label>
+<section aria-label="Rendered reference poses"></section>
+<pre id="result" role="status"></pre>
+<canvas></canvas>
+<script type="module">
+  import { STRIDE, FIBER_STRIDE, generateFlower } from '../js/engine/geometry.js';
+  import { createRenderer } from '../js/engine/renderer.js';
+  import { flowers } from '../js/flowers/index.js';
+
+  const output = document.querySelector('#result');
+  const canvas = document.querySelector('canvas');
+
+  function assert(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  function run() {
+    const renderer = createRenderer(canvas);
+    const gl = canvas.getContext('webgl');
+    const { width, height } = canvas;
+
+    function render(scene, view, time = 0, x = 0, settings = {}, transition) {
+      renderer.draw(scene, view, time, x, 0, settings, 0, transition);
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const error = gl.getError();
+      assert(error === gl.NO_ERROR, 'WebGL error 0x' + error.toString(16));
+      let lit = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 30) lit++;
+      }
+      assert(lit > width * height * 0.01, 'Empty frame');
+      return pixels;
+    }
+
+    const referenceCounts = { lily: [373060, 6000, 16210], 'spider-lily': [302150, 12120, 7560] };
+    function dispose(scene) {
+      const buffers = Object.values(scene).map(batch => batch.buffer).filter(Boolean);
+      renderer.dispose(scene);
+      assert(buffers.every(buffer => !gl.isBuffer(buffer)), 'Buffer still allocated');
+      assert(gl.getError() === gl.NO_ERROR, 'GL error on disposal');
+    }
+
+    const poses = new Set();
+    const review = document.querySelector('#pose');
+    const studio = { colour: '#59ebc1', wind: 0.7, direction: 145, zoom: 0.9, pollen: true, density: 0.72 };
+    let previous;
+    for (const flower of flowers) {
+      output.textContent += flower.name + ' — ';
+      const data = generateFlower(flower);
+      const repeat = generateFlower(flower);
+      for (const [name, values] of Object.entries(data)) {
+        const stride = name === 'fibers' || name === 'falling' ? FIBER_STRIDE : STRIDE;
+        const size = name === 'lines' || name === 'fibers' ? 2 * stride : stride;
+        assert(values.length % size === 0, 'Incomplete primitive in ' + name);
+        assert(values.every(Number.isFinite), 'Invalid number in ' + name);
+        assert(values.length === repeat[name].length && values.every((v, i) => v === repeat[name][i]),
+          'Seed mismatch in ' + name);
+      }
+      const scene = renderer.upload(data);
+      const counts = [scene.points.count, scene.lines.count / 2, scene.fibers.count / 2];
+      const expected = referenceCounts[flower.id];
+      if (expected) assert(expected.every((v, i) => v === counts[i]), 'Reference geometry changed');
+      const initial = render(scene, flower.view);
+      // Keep a preview for visual review without keeping eight GPU scenes.
+      const figure = document.createElement('figure');
+      const image = document.createElement('img');
+      const caption = document.createElement('figcaption');
+      image.alt = flower.species;
+      image.src = canvas.toDataURL();
+      assert(!poses.has(image.src), 'Duplicate frame');
+      poses.add(image.src);
+      caption.textContent = flower.name;
+      figure.append(image, caption);
+      document.querySelector('section').append(figure);
+      const snapshots = { open: image.src };
+      const bud = render(scene, flower.view, 0, 0, { bloom: 0 });
+      snapshots.closed = canvas.toDataURL();
+      const halfway = render(scene, flower.view, 0, 0, { bloom: 0.5 });
+      snapshots.half = canvas.toDataURL();
+      assert(bud.some((v, i) => v !== halfway[i]) && halfway.some((v, i) => v !== initial[i]),
+        'Bloom did not unfold');
+      const tint = render(scene, flower.view, 0, 0, { colour: studio.colour });
+      assert(tint.some((v, i) => v !== initial[i]), 'No petal pigment change');
+      const light = render(scene, flower.view, 0, 0, { density: 0.24 });
+      assert(light.some((v, i) => v !== initial[i]), 'No density change');
+      render(scene, flower.view, 1, 0, studio);
+      snapshots.studio = canvas.toDataURL();
+      const pollen = scene.pollen.buffer;
+      render(scene, flower.view);
+      assert(!gl.isBuffer(pollen), 'Pollen was retained after disabling it');
+      review.addEventListener('change', () => { image.src = snapshots[review.value]; });
+      if (previous) {
+        const target = { scene, view: flower.view, settings: { ...studio, bloom: 0.65 } };
+        const cloud = render(previous.scene, previous.view, 0, 0, {}, { ...target, progress: 0.5 });
+        assert(cloud.some((v, i) => v !== initial[i]), 'No cloud');
+        const reversed = render(scene, flower.view, 0, 0, studio, { ...previous, progress: 0.85 });
+        assert(reversed.some((v, i) => v !== cloud[i]), 'No reconstruction');
+        dispose(previous.scene);
+      }
+      previous = { scene, view: flower.view, settings: {} };
+
+      const animated = render(scene, flower.view, 2);
+      const turned = render(scene, flower.view, 0, 1);
+      assert(initial.some((v, i) => v !== animated[i]), 'No animation');
+      assert(initial.some((v, i) => v !== turned[i]), 'No rotation');
+      const reset = render(scene, flower.view);
+      assert(initial.every((v, i) => v === reset[i]), 'Redrawing a fixed pose changed the frame');
+      if (flower.id === 'cherry-blossom') {
+        assert(scene.falling.count > 0, 'Missing falling petals');
+        const still = render({ ...scene, falling: { count: 0 } }, flower.view, 2);
+        assert(still.some((v, i) => v !== animated[i]), 'No visible falling petal');
+      }
+      if (flower.id === 'wisteria') {
+        const still = render(scene, { ...flower.view, swing: 0 }, 2);
+        assert(still.some((v, i) => v !== animated[i]), 'No pendulum motion');
+      }
+      const points = scene.points.count + scene.falling.count;
+      output.textContent += 'PASS (' + points + ' points, ' + (counts[1] + counts[2]) + ' lines)\n';
+    }
+    dispose(previous.scene);
+  }
+
+  try {
+    run();
+  } catch (error) {
+    output.textContent += 'FAIL — ' + error.message;
+    throw error;
+  }
+</script>
+</html>
