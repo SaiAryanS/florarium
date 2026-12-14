@@ -1,18 +1,39 @@
-# Florarium v2.0 — The Garden Update
+# Florarium v3.0 — The Living Garden
 
-Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Open **Wallpaper Studio** to export either workspace, or browse all eleven interactive models in the **Botanical Encyclopedia**. Switch workspaces at the top of the page. The composition and studio settings stay in memory until the page reloads.
+Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Open **Wallpaper Studio** to export either workspace, or browse all eleven interactive models in the **Botanical Encyclopedia**. Switch workspaces at the top of the page. Choose the **Florarium** wordmark to change renderers, see performance counters or share a composition. Garden edits and the engine preference persist locally when browser storage is available.
 
 ## Run locally
 
-From the project directory, start a static file server with Python 3.
+Serve the project directory with a static file server. With Node.js installed you can use this development-only command.
 
 ```sh
-python3 -m http.server 8000 --bind 127.0.0.1
+npx --yes http-server . -a 127.0.0.1 -p 8000 -c-1
 ```
 
 Open [Florarium](http://127.0.0.1:8000/) in a browser with WebGL and module worker support. Press `Ctrl+C` in the terminal to stop the server.
 
 Any static server that serves JavaScript modules will work. Browsers can block ES modules and workers when opening files directly with `file://`. There is no build step, framework, texture, external model or runtime network service.
+
+## Rendering engine
+
+Open **Florarium ▾ → Rendering engine** in either studio. Switching preserves flower settings, camera, pause state, morph progress, garden instances and selection. The previous renderer stays active while a worker prepares the new buffers. Preferences are saved under `florarium.renderer` on this origin.
+
+| Choice | Behaviour |
+| --- | --- |
+| WebGL | Default and compatibility renderer. Uses WebGL 1 and GLSL. |
+| Auto | Tries a WebGPU adapter, checks the required limits, requests a device and compiles the pipelines. Uses WebGL if any step fails. |
+| WebGPU | Explicitly requests the same native path. An unavailable device or failed configuration displays a message and leaves WebGL active. |
+
+Use HTTPS or a loopback origin for WebGPU. The browser, OS and graphics driver must expose a suitable adapter. The app uses API capability checks. No optional adapter features are required. All pages and ES modules can be served statically on Vercel with the repository root as the output and no build command.
+
+**Performance** is collapsed by default. FPS and mean frame interval come from rendered animation frames in the main studio. Paused and idle periods show a dash. The panel counts submitted point instances before shader rejection, render draw calls, loaded plants and tracked buffer allocations. Buffer totals exclude textures, driver overhead, other contexts and browser memory. The WebGPU section lists reported adapter features and selected device limits.
+
+### Sharing and local data
+
+- **Copy link** puts the current studio configuration in a URL fragment. Anyone with the link can read it. Very large gardens are better shared as files.
+- **Save JSON** downloads the composition. **Open JSON** validates and restores it. The renderer preference stays local. Links and JSON represent an editable flower or garden, with animation clocks restarting on a fresh visit. For a frozen frame, use Wallpaper Studio.
+- Version 3 records use `mode`, `version` and either a flower `id` and `settings` or a garden `items` array with per-instance transforms, tint, bloom, phase and name. The importer accepts unversioned and version 2 records, including the v2 flower settings, nested flower IDs and garden snapshot matrices. The v2 checkout contained no published serialization or link format, so unknown legacy URL encodings remain unverified.
+- The garden is saved under `florarium.garden`. Opening a shared garden link leaves the local copy intact until the first edit. Use JSON for a durable backup. Flower settings, undo history and wallpaper adjustments remain session-local.
 
 ## Controls
 
@@ -72,6 +93,8 @@ The first visit opens an editable arrangement of the three orchids. Choose **Cle
 | Rename | Edit the name above its botanical label. |
 | Duplicate or remove | Use the overlapping squares or trash button beside the name. A copy starts beside its source and can be edited independently. |
 | Inspect the scene | Drag empty space to orbit. Scroll or use − and + to zoom. Press the zoom percentage to restore the original camera. |
+| Bouquets | Choose Orchid trio, Summer sun or Crimson dusk. Undo restores the previous arrangement. |
+| Undo and redo | Use the buttons or Ctrl/⌘ Z and Ctrl/⌘ Shift Z outside text fields. Up to 64 edits are kept during the session. |
 | Clear | Choose **Clear garden** and confirm. Cancel or Escape preserves every plant. |
 
 ### Wallpaper Studio
@@ -98,7 +121,7 @@ Custom sizes accept whole numbers from 64 to 16,384 pixels on each axis, up to 2
 
 Choose **Encyclopedia** (the book icon) to study the active species or the selected garden plant in its original colours. Use the index and search by name, scientific name or family on wide screens. Smaller layouts offer a drop-down and previous/next buttons. Left and right arrows browse entries. When the model has focus, the arrows turn it instead. Drag to rotate, scroll to zoom or pause to examine the details.
 
-Each entry includes the family, geographical range, flowering season, colours, identifying features, cultural associations, a field note and linked references. Flowering times vary with climate and cultivation. The model and text load locally. Opening a reference visits the publisher in a new tab.
+Choose **Bloom** to replay the specimen’s unfolding or **Open in Studio** to customise that variety. Each entry includes the family, geographical range, flowering season, colours, identifying features, cultural associations, a field note and linked references. Flowering times vary with climate and cultivation. The model and text load locally. Opening a reference visits the publisher in a new tab.
 
 ## Collection
 
@@ -135,9 +158,21 @@ The original [lily.html](lily.html) and [preview](preview.png) remain available 
 | [flowers/index.js](js/flowers/index.js) | Ordered registry of generator modules. The worker sends the UI only names, IDs and camera settings |
 | [generate-worker.js](js/generate-worker.js), [geometry.js](js/engine/geometry.js) | Seeded generation off the main thread and transfer of packed vertex arrays |
 | [math.js](js/engine/math.js), [petal.js](js/engine/petal.js), [botany.js](js/engine/botany.js) | Local coordinate frames, curved blades, surface sampling, tapered stems, leaves and fine strokes |
+| [backend.js](js/engine/backend.js), [frame.js](js/engine/frame.js) | Backend choice, canvas migration, shared projection, density rules, pollen and material parameters |
+| [webgpu.js](js/engine/webgpu.js), [wgsl.js](js/engine/wgsl.js) | Native WebGPU device, compute projection, instanced grains and lines, picking and readback |
+| [diagnostics.js](js/diagnostics.js), [living.css](living.css) | Engine settings, frame counters and sharing controls |
+| [compositions.js](js/compositions.js) | Versioned composition data, bouquet presets, share links and JSON transfer |
 | [renderer.js](js/engine/renderer.js), [shaders.js](js/engine/shaders.js) | WebGL buffer ownership, projection, depth, blending, motion and shimmer |
 
 Each generator defines its own flower surfaces and layout. The shared sampler distributes points over those surfaces and shades them from local normals. Strokes share a shimmer phase along their length. The vertex shader handles the common breathing motion and adds species-specific movement for cherry petals and hanging wisteria.
+
+### Dual rendering path
+
+The live engine exposes upload, draw, garden draw, pick, resize and disposal operations. Its registry retains generator requests for each live scene. During a change of backend those requests rebuild the deterministic buffers on a fresh canvas. Stable scene identities keep references from the active animation, garden copies and incoming morph intact. Old buffers, contexts and devices are released after the swap. If a device is lost, the app rebuilds the main studio in WebGL. An open preview closes on that recovery path.
+
+Both backends consume the worker’s original 14-float grain and 18-float animated streams. WebGPU stores those streams directly. A compute dispatch evaluates each grain’s deformation once, using a second dispatch dimension for copies. It writes projected centres, sizes and colours into a reusable storage buffer that doubles as an instanced vertex buffer. Four vertices per grain form a camera-facing strip. Four-sample antialiasing softens edges. Strokes remain line lists. Separate passes preserve depth writes for opaque grains and alpha blending for fine details and pollen.
+
+WebGPU batches copies by species and uploads small per-draw uniforms and per-instance storage records. A 15 × 15 ID pass supports depth-aware picking. The pointer handler retains a pending drag while the GPU returns the hit. The compute pass performs current animation and projection only.
 
 ### Bloom and shading
 
@@ -151,11 +186,11 @@ The orchids share a [local coordinate frame and column](js/flowers/orchid.js). E
 
 The current plant stays visible while the worker builds the next one. During a transition, WebGL reads both point buffers in pairs using eight vertex attributes. Each endpoint has its own bloom, tint and density. The shader staggers the grains, adds a swirling displacement and interpolates their position and colour. Surplus points reuse partners and fade in or out. Lines, fibres and falling petals fade near the ends of the transition.
 
-Flower Studio keeps the current and incoming scenes in GPU buffers. Rapid selections shorten the current transition and retain the latest request. Stale worker results are discarded before upload. The renderer deletes outgoing buffers, including optional pollen, on arrival. Context recovery regenerates the selected flower from its seed. The drawing buffer is capped at 2× pixel density and roughly six megapixels. Rendering stops in hidden tabs and when a paused pose settles.
+Flower Studio keeps the current and incoming scenes in GPU buffers. Rapid selections shorten the current transition and retain the latest request. Stale worker results are discarded before upload. The renderer releases outgoing scene buffers on arrival. WebGPU keeps a small shared pollen stream and reusable projection workspace until renderer disposal. Context recovery regenerates the selected flower from its seed. The drawing buffer is capped at 2× pixel density and roughly six megapixels. Rendering stops in hidden tabs and when a paused pose settles.
 
 ### Multi-flower rendering
 
-Garden Studio uses the same WebGL context, shader and generator registry. Its worker builds a separate, lighter representation once per active variety. It samples points in small groups with seeded offsets and packs them in four layers. The renderer can draw a shorter prefix in larger compositions while keeping coverage across the whole plant. Flower Studio retains its original full-resolution geometry.
+Garden Studio uses the active backend and the same generator registry. Its worker builds a separate, lighter representation once per active variety. It samples points in small groups with seeded offsets and packs them in four layers. The renderer can draw a shorter prefix in larger compositions while keeping coverage across the whole plant. Flower Studio retains its original full-resolution geometry.
 
 Each instance owns its name, transform, 4 × 4 model matrix, bloom progress, tint and animation phase. Copies share the species buffers. The shader applies local deformation before the model transform. All plants share the same camera and depth buffer. Opaque grains render first, followed by the fine translucent lines and fibres.
 
@@ -163,11 +198,11 @@ A pointer press renders instance IDs into a temporary 15 × 15 pixel framebuffer
 
 ### Preview and export rendering
 
-Both views suspend the active studio clock and use a separate WebGL context on a detached canvas. A module worker rebuilds the deterministic geometry once per distinct species in the view. Garden copies share the same buffers and keep their own matrices, bloom values, tints and phases. Closing the view stops its worker and animation, frees its buffers and releases the large image surfaces.
+Both views suspend the active studio clock. WebGL uses a detached context and WebGPU shares the active device and compiled pipelines with independent offscreen attachments. A module worker rebuilds the deterministic geometry once per distinct species in the view. Garden copies share the same buffers and keep their own matrices, bloom values, tints and phases. Closing the view stops its worker and animation, frees its buffers and releases the large image surfaces.
 
 During interaction the wallpaper uses a smaller live rendering. When the camera settles on a frozen frame, the renderer projects every point and line at the requested pixel dimensions. The print shader crops that projection into overlapping tiles bounded by the device limits and 2048 pixels per side. All tiles use one clock and point scale. The overlap preserves particles at the edges.
 
-The renderer blends into premultiplied transparent tiles. The browser copies the tiles into a top-left-oriented 2D canvas, then applies light effects and the backdrop across the assembled image. The encoder uses this full-resolution canvas directly. The main studio's drawing buffer, camera and viewport stay independent.
+The renderer blends into premultiplied transparent tiles. WebGPU resolves to a single-sample texture, copies rows into a mapped staging buffer with [256-byte row alignment](https://www.w3.org/TR/webgpu/#abstract-opdef-validating-linear-texture-data), strips padding, converts BGRA when necessary and restores straight alpha for ImageData. The browser copies the tiles into a top-left-oriented 2D canvas, then applies light effects and the backdrop across the assembled image. The encoder uses this full-resolution canvas directly. The main studio's drawing buffer, camera and viewport stay independent.
 
 ### Add another generator
 
@@ -182,7 +217,14 @@ Call `g.petals(center, delay, closed)` before sampling a petal. The `closed(u, v
 
 For direct use, call `generateFlower(flower, seed)`, pass the resulting batches to `renderer.upload()`, then call `renderer.draw(scene, flower.view, seconds, pointerX, pointerY)`. Pointer coordinates range from −1 to 1. Optional trailing arguments are the studio settings object, orbit angle in radians and a transition object containing the target `scene`, `view`, `settings` and normalized `progress`. Call `renderer.dispose(scene)` when replacing or discarding the plant.
 
-## Validate
+## Benchmarks and validation
+
+Open [Renderer benchmark](http://127.0.0.1:8000/tests/benchmark.html), keep the tab visible and choose **Run comparison**. Close other intensive graphics workloads, use the same power and display settings and repeat the run. The harness uses fixed camera and animation samples at 1280 × 720, warms each case for 20 frames, times 100 frames and waits for outstanding GPU work. It tests 70% and 100% density, wind with bloom and pollen, repeated and mixed gardens of five, ten and twenty plants, then measures three warm 4K PNG exports per backend. See [the measured results and limitations](BENCHMARKS.md).
+
+- [Side-by-side comparison](http://127.0.0.1:8000/tests/parity.html) renders the eleven species, three customised poses and both directions of a morph. Check the images as well as the RGB differences.
+- [Renderer recovery checks](http://127.0.0.1:8000/tests/switching.html) exercise unavailable adapters, switching, repeated-instance picking, intentional device loss and buffer cleanup inside the test page.
+
+## WebGL and studio checks
 
 Open [WebGL checks and gallery](http://127.0.0.1:8000/tests/webgl.html) with the local server running. The page renders a fixed pose for every species and should report eleven flower passes and one garden pass. Use **Review pose** to compare buds, half-open flowers, mature flowers and a studio preset. The checks cover deterministic finite geometry, original lily counts, nonempty frames, rotation, motion, tint, density, bloom, transitions in both directions, WebGL errors and buffer deletion. The garden check renders two overlapping sunflowers from one scene and verifies that selection follows depth even when draw order reverses.
 

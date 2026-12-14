@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florarium | Side by side</title>
+<link rel="icon" href="../bloom.svg">
+<style>
+  body { margin: 3vw; background: #060907; color: #9bf3cf; font: 14px/1.6 monospace; }
+  h1 { font: 30px Georgia, serif; color: white; }
+  section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(480px,100%),1fr)); gap: 15px; }
+  figure { margin: 0; background: black; }
+  figcaption { padding: 8px; }
+  figure canvas { width: 100%; display: block; }
+  body > canvas { position: fixed; visibility: hidden; width: 560px; height: 580px; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>WebGL on the left · WebGPU on the right</h1>
+<pre id="result" role="status"></pre>
+<section></section>
+<script type="module">
+  import { flowers } from '../js/flowers/index.js';
+  import { generateFlower } from '../js/engine/geometry.js';
+  import { createRenderer } from '../js/engine/renderer.js';
+  import { requestGPU, createWebGPU } from '../js/engine/webgpu.js';
+  const output = document.querySelector('#result');
+  const report = message => { output.textContent += message + '\n'; };
+  async function compare() {
+    const gpu = await requestGPU(e => report('GPU error ' + e));
+    const surfaces = [0,1].map(() => document.body.appendChild(document.createElement('canvas')));
+    const engines = [createRenderer(surfaces[0]), createWebGPU(surfaces[1], gpu)];
+    const {width, height} = surfaces[0];
+    const errors = [];
+    function upload(flower) {
+      const g = generateFlower(flower);
+      return engines.map(engine => engine.upload(g));
+    }
+    const dispose = pair => pair.forEach((scene, i) => engines[i].dispose(scene));
+    async function render(name, draw) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1120;
+      canvas.height = 580;
+      const ctx = canvas.getContext('2d', {willReadFrequently:true});
+      engines.forEach((engine,i) => {
+        draw(engine,i);
+        ctx.drawImage(surfaces[i],i*560,0,560,580);
+      });
+      await engines[1].idle();
+      const a = ctx.getImageData(0,0,560,580).data, b = ctx.getImageData(560,0,560,580).data;
+      let diff=0, left=0, right=0;
+      for (let j=0; j<a.length; j++) {
+        if (j%4 === 3) continue;
+        left+=a[j]; right+=b[j]; diff+=Math.abs(a[j]-b[j]);
+      }
+      if (!left || !right || surfaces[0].getContext('webgl').getError()) throw new Error('Missing or invalid frame for ' + name);
+      const mae = diff / (560*580*3);
+      errors.push(mae);
+      const figure = document.createElement('figure');
+      const caption = document.createElement('figcaption');
+      caption.textContent = name + ' · mean RGB difference ' + mae.toFixed(3) + ' / 255';
+      figure.append(canvas,caption);
+      document.querySelector('section').append(figure);
+      report(caption.textContent);
+    }
+    report(width+' × '+height+' renders sampled at 560 × 580');
+    for (const flower of flowers) {
+      const pair = upload(flower);
+      await render(flower.name, (r,i) => r.draw(pair[i],flower.view,1.1,0,0));
+      if (['lily','cherry-blossom','wisteria'].includes(flower.id)) {
+        await render(flower.name + ' · custom', (r,i) => r.draw(pair[i],flower.view,1.1,0,0,
+          { bloom:0.66, colour:'#cf75ff', wind:0.5, direction:124, pollen:true, density:0.65, zoom:0.93 }));
+      }
+      dispose(pair);
+    }
+    const from = upload(flowers[0]), to = upload(flowers[1]);
+    for (const reverse of [false,true]) {
+      await render('Transition ' + (reverse ? 'to lily' : 'to spider lily'), (r,i) =>
+        r.draw((reverse ? to : from)[i],flowers[+reverse].view,1.1,0,0,{},0,{
+          scene:(reverse ? from : to)[i],view:flowers[+!reverse].view,progress:0.53,settings:{bloom:0.74},
+        }));
+    }
+    dispose(from);
+    dispose(to);
+    for (const engine of engines) {
+      engine.destroy();
+      if (engine.stats.buffers) throw new Error('Unreleased buffers on ' + engine.name);
+    }
+    gpu.stop();
+    report('Complete · largest mean difference ' + Math.max(...errors).toFixed(3));
+  }
+  compare().catch(error => report('Stopped · ' + error.message));
+</script>
+</html>

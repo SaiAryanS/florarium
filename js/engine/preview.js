@@ -1,3 +1,4 @@
+import { createWebGPU } from './webgpu.js';
 import { createRenderer } from './renderer.js';
 import { gardenCamera } from './garden-pass.js';
 
@@ -29,12 +30,15 @@ export function previewScene(source, ready, fail) {
   const queue = [...new Set(owners.map(item => item.flower.id))];
   const worker = new Worker(new URL('../generate-worker.js', import.meta.url), { type: 'module' });
   let closed = false, engine, surface;
+  const gpu = source.gpu;
+  const staging = gpu && document.createElement('canvas');
 
   function close() {
     closed = true;
     worker.terminate();
     for (const scene of assets.values()) engine.dispose(scene);
     assets.clear();
+    if (gpu) engine?.destroy();
     if (surface) surface.width = surface.height = 1;
   }
 
@@ -55,6 +59,11 @@ export function previewScene(source, ready, fail) {
   worker.onmessage = ({ data: { id, geometry } }) => {
     if (closed) return;
     try {
+      if (!engine && gpu) {
+        surface = staging;
+        engine = createWebGPU(surface, gpu, true);
+        if (navigator.deviceMemory <= 4 || matchMedia('(pointer: coarse)').matches) engine.tileLimit = 1350;
+      }
       if (!engine) ({ renderer: engine, canvas: surface } = getSurface());
       if (geometry) {
         assets.set(id, engine.upload(geometry));
@@ -67,12 +76,18 @@ export function previewScene(source, ready, fail) {
     }
   };
 
-  function render(canvas, width, height, camera) {
+  function resize(canvas, width, height) {
     // Shrink first. Swapping long portrait and landscape axes must not
     // transiently allocate an enormous square backing store.
     if (canvas.width > width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     if (canvas.width !== width) canvas.width = width;
+  }
+
+  async function render(output, width, height, camera) {
+    // Publish a complete frame only after all asynchronous tiles arrive.
+    const canvas = staging || output;
+    resize(canvas, width, height);
     const ctx = canvas.getContext('2d');
     if (!ctx || ctx.isContextLost?.()) throw new Error('Image allocation failed. Choose a smaller resolution.');
     ctx.clearRect(0, 0, width, height);
@@ -104,11 +119,20 @@ export function previewScene(source, ready, fail) {
         draw();
         const sw = Math.min(stepX, width - left), sh = Math.min(stepY, height - top);
         // drawImage resolves multisampling and uses top-left coordinates for both canvases.
-        ctx.drawImage(surface, padX, padY, sw, sh, left, top, sw, sh);
+        if (gpu) {
+          await engine.copyTile(ctx, padX, padY, sw, sh, left, top);
+          if (closed) return null;
+        } else ctx.drawImage(surface, padX, padY, sw, sh, left, top, sw, sh);
       }
     }
     engine.check();
-    return ctx;
+    if (!gpu) return ctx;
+    resize(output, width, height);
+    const visible = output.getContext('2d');
+    visible.globalCompositeOperation = 'copy';
+    visible.drawImage(canvas, 0, 0);
+    visible.globalCompositeOperation = 'source-over';
+    return visible;
   }
 
   return { render, close };

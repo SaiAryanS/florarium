@@ -4,21 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <title>Florarium v2.0 — The Garden Update</title>
+  <title>Florarium v3.0 — The Living Garden</title>
   <link rel="icon" href="bloom.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="garden.css">
   <link rel="stylesheet" href="views.css">
+  <link rel="stylesheet" href="living.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <main>
     <canvas id="flower" role="img" aria-label="Procedural flower"></canvas>
     <header>
-      <h1 title="v2.0 · The Garden Update"><img src="bloom.svg" width="36" height="36" alt="">Florarium</h1>
+      <h1><button id="preferences" aria-controls="settings" aria-expanded="false" title="Rendering and sharing">
+        <img src="bloom.svg" width="36" height="36" alt="">Florarium
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button></h1>
       <nav id="modes" aria-label="Workspace">
-        <button id="flower-mode" aria-pressed="true">Flower Studio</button>
-        <button id="garden-mode" aria-pressed="false" disabled>Garden Studio</button>
+        <button id="flower-mode" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M8.5 6a3.5 3.5 0 0 1 7 0 3.5 3.5 0 0 1 3.5 6 3.5 3.5 0 0 1-3.5 6 3.5 3.5 0 0 1-7 0A3.5 3.5 0 0 1 5 12a3.5 3.5 0 0 1 3.5-6Z"/></svg>
+          Flower Studio
+        </button>
+        <button id="garden-mode" aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-8C12 6 16 3 22 3c0 6-3 10-10 10Zm0 4C6 17 2 14 2 8c6 0 10 3 10 9Z"/></svg>
+          Garden Studio
+        </button>
         <button id="wallpaper" title="Wallpaper Studio" aria-label="Wallpaper Studio" aria-haspopup="dialog" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 5-6 5 6"/></svg>
           <span>Wallpaper</span>
@@ -58,6 +68,28 @@
         </button>
       </div>
     </header>
+    <aside id="settings" aria-label="Rendering and sharing" hidden>
+      <div class="studio-heading">
+        <h2>The Living Garden</h2><button id="settings-close" aria-label="Close settings">×</button>
+      </div>
+      <label for="backend">Rendering engine</label>
+      <select id="backend">
+        <option value="auto">Auto</option><option value="webgpu">WebGPU</option><option value="webgl" selected>WebGL</option>
+      </select>
+      <p id="engine-info" role="status"></p>
+      <details id="diagnostics">
+        <summary>Performance</summary>
+        <dl id="metrics"></dl>
+        <details><summary>WebGPU capabilities</summary><div id="capabilities"></div></details>
+      </details>
+      <div class="share-actions">
+        <button id="copy-link">Copy link</button><button id="save-json">Save JSON</button><button id="open-json">Open JSON</button>
+        <input id="composition-file" type="file" accept=".json,application/json" hidden>
+        <input id="share-url" aria-label="Link to this composition" readonly hidden>
+      </div>
+      <div id="share-info" role="status"></div>
+    </aside>
+    <div id="notice" role="status" hidden></div>
     <aside id="studio" aria-label="Flower studio" hidden>
       <div class="studio-heading">
         <h2>Flower studio</h2>
@@ -125,6 +157,11 @@
             <button id="native-colour">Original</button>
             <input type="color" id="garden-colour" aria-label="Petal colour">
           </div>
+        </div>
+        <div id="garden-actions">
+          <button id="undo" title="Undo (⌘/Ctrl Z)" disabled>Undo</button>
+          <button id="redo" title="Redo (⌘/Ctrl Shift Z)" disabled>Redo</button>
+          <select id="bouquet" aria-label="Load bouquet preset"><option value="">Bouquets…</option></select>
         </div>
         <button id="clear-garden">Clear garden</button>
       </aside>
@@ -256,6 +293,8 @@
       <div class="study-tools">
         <span>Drag to rotate · Scroll to zoom</span>
         <button id="model-reset">Reset view</button>
+        <button id="model-bloom">Bloom</button>
+        <button id="model-studio">Open in Studio</button>
         <button id="model-pause">Pause</button>
       </div>
     </div>

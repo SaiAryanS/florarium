@@ -93,5 +93,7 @@ export function setupSelector(flowers, onSelect, enabled = () => true) {
     event.preventDefault();
   });
   choose(0);
-  return { next: () => choose(selected + 1), close };
+  return { next: () => choose(selected + 1), close,
+    choose(id) { choose(flowers.findIndex(flower => flower.id === id)); },
+  };
 }

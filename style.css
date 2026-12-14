@@ -2,6 +2,7 @@
   color-scheme: dark;
   --mint: #9bf3cf;
   --edge: clamp(20px, 3vw, 44px);
+  --scene-left: 0px;
   --glass: rgb(13 16 15 / 88%);
   --line: 1px solid rgb(231 255 246 / 16%);
   font: 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -174,7 +175,8 @@ button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 
 /* The studio reserves its own space, leaving the entire specimen visible. */
 :root { --panel: 284px; }
-.editing canvas { width: calc(100% - var(--panel) - var(--edge)); }
+#flower { left: var(--scene-left); }
+.editing canvas { width: calc(100% - var(--panel) - var(--edge) - var(--scene-left)); }
 #studio {
   position: fixed;
   top: calc(max(var(--edge), env(safe-area-inset-top)) + 58px);
@@ -260,7 +262,7 @@ h2 { margin: 0; font: normal 22px/1 Georgia, serif; letter-spacing: -0.03em; }
 #options input::after { content: ""; display: block; background: white; width: 12px; height: 12px; border-radius: 50%; }
 #options input:checked { background: var(--mint); }
 #options input:checked::after { transform: translateX(14px); background: #10221b; }
-.editing #selector { left: calc((100% - var(--panel) - var(--edge)) / 2); }
+.editing #selector { left: calc((100% - var(--panel) - var(--edge) + var(--scene-left)) / 2); }
 @media (max-width: 540px) {
   .controls { gap: 4px; }
   .controls button { width: 37px; height: 37px; }

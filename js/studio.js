@@ -142,5 +142,12 @@ export function createStudio(onChange, resize, reduced) {
     refresh();
     return current;
   }
-  return { select, open, preferences, advanceBloom, get replaying() { return replaying; }, get active() { return !panel.hidden; } };
+  function apply(values) {
+    replaying = false;
+    Object.assign(current, values);
+    refresh();
+    onChange('apply');
+  }
+  return { select, open, preferences, advanceBloom, apply,
+    get replaying() { return replaying; }, get active() { return !panel.hidden; } };
 }

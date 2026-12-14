@@ -52,6 +52,7 @@ function fileName(name) {
 export function openWallpaper(source, done) {
   const view = defaultCamera();
   let ready = false, frozen = true, pan = false, drag, last = 0, raf = 0, timer;
+  let painting, revision = 0;
   let exact = false, exporting = false, changed = false, sceneClosed = false;
   const scene = previewScene(source, () => { ready = true; schedule(true); }, fail);
 
@@ -66,9 +67,10 @@ export function openWallpaper(source, done) {
     return width.validity.valid && height.validity.valid && width.value * height.value <= 24000000;
   }
 
-  function tick(now) {
+  async function tick(now) {
     raf = 0;
-    if (!ready || !valid() || !dialog.open) return;
+    if (!ready || !valid() || !dialog.open || exporting) return;
+    if (painting) { raf = requestAnimationFrame(tick); return; }
     if (!frozen) {
       const dt = last ? Math.min((now - last) / 1000, 0.08) : 0;
       last = now;
@@ -91,22 +93,28 @@ export function openWallpaper(source, done) {
       }
     }
     try {
-      paint(exact);
-      if (!frozen && !exporting) raf = requestAnimationFrame(tick);
+      painting = paint(exact);
+      await painting;
+      if (!raf && !frozen && !exporting && !sceneClosed) raf = requestAnimationFrame(tick);
     } catch (error) {
-      fail(error.message);
+      if (!sceneClosed) fail(error.message);
+    } finally {
+      painting = null;
     }
   }
 
-  function paint(atSize) {
+  async function paint(atSize) {
     const w = width.valueAsNumber, h = height.valueAsNumber;
     const scale = atSize ? 1 : Math.min(1, 1350 / Math.max(w, h));
-    const ctx = scene.render(canvas, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), view);
+    const current = revision;
+    const ctx = await scene.render(canvas, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), { ...view });
+    if (!ctx || sceneClosed) return;
     finish(ctx, {
       background: background.value, base: get('base').value, end: get('end').value,
       bloom: get('light-bloom').checked, glow: get('glow').checked, vignette: get('vignette').checked,
     });
     if (ctx.isContextLost?.()) throw new Error('The image is too large for this browser. Try a smaller size.');
+    if (current !== revision || !valid()) return;
     changed = false;
     message.hidden = true;
     save.disabled = exporting;
@@ -116,6 +124,7 @@ export function openWallpaper(source, done) {
   // canvas itself becomes the full-resolution file, including the effects.
   function schedule(atSize = false) {
     clearTimeout(timer);
+    revision++;
     if (!valid()) return fail('Use 64–16,384 whole pixels per side and at most 24 megapixels.');
     fit();
     changed = true;
@@ -185,11 +194,15 @@ export function openWallpaper(source, done) {
     clearTimeout(timer);
     cancelAnimationFrame(raf);
     raf = 0;
+    get('paper-options').inert = get('artboard').inert = true;
     const mime = 'image/' + format.value;
     const name = fileName(source.name);
     try {
       // No clock advance between the last displayed pose and the high-res draw.
-      if (changed || canvas.width !== width.valueAsNumber || canvas.height !== height.valueAsNumber) paint(true);
+      await painting;
+      if (sceneClosed) return;
+      if (changed || canvas.width !== width.valueAsNumber || canvas.height !== height.valueAsNumber) await paint(true);
+      if (sceneClosed) return;
       const blob = await new Promise(resolve => canvas.toBlob(resolve, mime, quality.value / 100));
       if (!dialog.open || sceneClosed) return;
       if (!blob || blob.type !== mime) throw new Error('Encoding failed. Try PNG or a smaller size.');
@@ -202,6 +215,7 @@ export function openWallpaper(source, done) {
       if (!sceneClosed) fail(error.message);
     } finally {
       if (!sceneClosed) {
+        get('paper-options').inert = get('artboard').inert = false;
         exporting = false;
         save.textContent = 'Export wallpaper';
         save.disabled = !valid();
@@ -278,6 +292,7 @@ export function openWallpaper(source, done) {
     move(arrow[0] * 0.025, arrow[1] * 0.025, event.shiftKey);
   };
   dialog.onclose = () => {
+    get('paper-options').inert = get('artboard').inert = false;
     sceneClosed = true;
     cancelAnimationFrame(raf);
     clearTimeout(timer);

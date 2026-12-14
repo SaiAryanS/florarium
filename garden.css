@@ -13,9 +13,6 @@
   pointer-events: auto;
   white-space: nowrap;
 }
-@media (min-width: 955px) and (min-height: 541px) {
-  #modes { left: 0; transform: none; top: calc(100% + 12px); }
-}
 #modes button, #garden button {
   width: auto;
   height: 34px;
@@ -26,6 +23,37 @@
   font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 #modes button { color: #b7c2bd; }
+#modes svg { width: 17px; height: 17px; }
+@media (min-width: 955px) and (min-height: 541px) {
+  body { --menu-width: 158px; }
+  #modes {
+    left: 0;
+    top: calc(100% + 12px);
+    transform: none;
+    flex-direction: column;
+    align-items: stretch;
+    box-sizing: border-box;
+    width: var(--menu-width);
+    border-radius: 22px;
+  }
+  #modes button {
+    justify-content: flex-start;
+    gap: 10px;
+    height: 38px;
+    border-radius: 17px;
+  }
+  #wallpaper { position: relative; margin-top: 10px; }
+  #wallpaper::before {
+    content: "";
+    position: absolute;
+    inset: -6px 12px auto;
+    border-top: var(--line);
+  }
+  /* Centre the scene and its controls between the menu and open editor. */
+  :is(.editing, .garden-open):not(.cinematic) {
+    --scene-left: calc(max(var(--edge), env(safe-area-inset-left)) + var(--menu-width));
+  }
+}
 #modes button[aria-pressed=true], #garden [aria-pressed=true] {
   background: #203b31;
   color: var(--mint);
@@ -39,7 +67,7 @@
 .gardening.cinematic canvas { cursor: none; }
 :root { --side: 304px; --reserve: 0px; }
 .garden-open:not(.cinematic) { --reserve: calc(var(--side) + max(var(--edge), env(safe-area-inset-right))); }
-.gardening canvas { width: calc(100% - var(--reserve)); }
+.gardening canvas { width: calc(100% - var(--reserve) - var(--scene-left)); }
 
 #garden-panel, #garden dialog {
   color: #e5ece9;
@@ -138,10 +166,10 @@
 #garden #native-colour { margin-left: auto; color: var(--mint); height: 27px; font-size: 12px; padding: 0 9px; }
 #garden-colour { width: 34px; height: 28px; border: var(--line); border-radius: 8px; background: transparent; padding: 1px 3px; cursor: pointer; }
 #garden #clear-garden { color: #b4beba; border: var(--line); width: 100%; margin-top: 14px; }
-#garden #empty-garden { position: fixed; left: calc((100% - var(--reserve)) / 2); top: 50%; transform: translate(-50%, -50%); height: 44px; padding: 0 20px; }
+#garden #empty-garden { position: fixed; left: calc((100% - var(--reserve) + var(--scene-left)) / 2); top: 50%; transform: translate(-50%, -50%); height: 44px; padding: 0 20px; }
 #garden-view {
   position: fixed;
-  left: calc((100% - var(--reserve)) / 2);
+  left: calc((100% - var(--reserve) + var(--scene-left)) / 2);
   bottom: max(var(--edge), env(safe-area-inset-bottom));
 }
 #garden-view span { border-left: var(--line); margin: 0 10px 0 6px; padding: 4px 0 4px 14px; font-size: 12px; color: #b4c5bc; }
@@ -168,8 +196,12 @@
 #confirm-clear form { justify-content: end; }
 #garden #confirm-remove { background: #ffc3c6; color: #32191c; }
 @media (max-width: 970px) { #garden-view span { display: none; } }
+/* The compact menu sits in the header or in a second row on narrow screens. */
+@media (max-width: 954px), (max-height: 540px) {
+  body { --top: calc(max(var(--edge), env(safe-area-inset-top)) + 44px); }
+  .editing canvas, .garden-open:not(.cinematic) canvas { top: var(--top); height: calc(100% - var(--top)); }
+}
 @media (min-width: 736px) and (max-width: 954px) and (min-height: 541px) {
-  body:not(.gardening) #modes { top: calc(100% + 9px); left: 0; transform: none; }
   #modes button { padding: 0 9px; font-size: 12px; }
 }
 @media (max-width: 735px) {
@@ -180,7 +212,7 @@
     max-height: calc(100dvh - 144px - env(safe-area-inset-bottom));
   }
   #species { max-height: calc(100dvh - 212px - env(safe-area-inset-bottom)); }
-  .gardening:not(.cinematic) { --top: calc(105px + env(safe-area-inset-top)); }
+  body { --top: calc(max(var(--edge), env(safe-area-inset-top)) + 94px); }
   .gardening:not(.cinematic) canvas { top: var(--top); height: calc(100% - var(--top) - 64px); }
 }
 @media (max-width: 735px) and (orientation: portrait) {
@@ -196,7 +228,7 @@
   }
   .garden-open:not(.cinematic) canvas { height: calc(100% - var(--top) - var(--sheet) - 66px); }
   :root { --drawer: min(41dvh, 358px); }
-  .editing canvas { top: 106px; height: calc(100% - var(--drawer) - 120px); width: 100%; }
+  .editing canvas { height: calc(100% - var(--drawer) - var(--top) - 14px); width: 100%; }
   .editing #selector { display: none; }
   #garden-view { bottom: calc(var(--sheet, 0px) + max(16px, env(safe-area-inset-bottom))); }
   #garden #empty-garden { top: calc((100% - var(--sheet, 0px)) / 2); }
@@ -208,13 +240,14 @@
   #modes { top: 0; }
   #modes button { padding: 0 8px; font-size: 11px; }
   #garden-panel, body:not(.cinematic) #studio { top: 64px; max-height: calc(100dvh - 76px); }
-  .gardening:not(.cinematic) { --top: 55px; }
+  body { --top: calc(max(var(--edge), env(safe-area-inset-top)) + 44px); }
   .gardening:not(.cinematic) canvas { top: var(--top); height: calc(100% - var(--top) - 54px); }
   #garden-view { bottom: 7px; }
 }
 @media (max-width: 620px) and (orientation: landscape) {
   #modes { top: 43px; }
   #garden-panel, body:not(.cinematic) #studio { width: 265px; top: 100px; max-height: calc(100dvh - 110px); }
-  .garden-open:not(.cinematic) { --side: 265px; --top: 95px; }
+  body { --top: calc(max(var(--edge), env(safe-area-inset-top)) + 84px); }
+  .garden-open:not(.cinematic) { --side: 265px; }
 }
 @media (max-width: 365px) { #library-items { grid-template-columns: 1fr; } }

@@ -1,4 +1,6 @@
-import { createRenderer } from './engine/renderer.js';
+import { createEngine, preference } from './engine/backend.js';
+import { sharing } from './compositions.js';
+import { setupDiagnostics } from './diagnostics.js';
 import { setupSelector } from './selector.js';
 import { smooth } from './engine/math.js';
 import { createGarden } from './garden.js';
@@ -7,7 +9,7 @@ import { openWallpaper } from './wallpaper.js';
 import { createStudio } from './studio.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const canvas = document.querySelector('#flower');
+let canvas = document.querySelector('#flower');
 const cinema = document.querySelector('#cinema');
 const pause = document.querySelector('#pause');
 const wallpaper = document.querySelector('#wallpaper');
@@ -17,9 +19,10 @@ const status = document.querySelector('#status');
 
 const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 let viewing = false, cameraPan = 0, cameraTilt = 0, cameraYaw = 0;
-let renderer, worker, scene, visible, selected, selector;
+let diagnostics, renderer, worker, scene, visible, selected, selector;
 let cinematic = false, restoreStudio = false, cycleTime = 0, cameraTime = 0, cameraWeight = 0;
 let generating = false, garden, inGarden = false, restorePanel = false;
+let importedOrbit;
 let settings, studio, transition, orbit = 0;
 let paused = reduced.matches, time = 0, last = 0, pending = 0;
 
@@ -40,6 +43,7 @@ function draw(now) {
   if (!renderer || (!inGarden && !scene)) return;
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
   last = now;
+  diagnostics.frame(now);
   if (!paused && !inGarden) {
     if (transition) {
       // A new choice shortens the current flight, without interrupting it.
@@ -92,6 +96,7 @@ function stopDrawing() {
 // presses coalesce into one pending selection, with no queue of GPU uploads.
 function select(flower) {
   cycleTime = 0;
+  importedOrbit = null;
   selected = flower;
   flower.settings = studio.select(flower);
   if (transition && paused) arrive();
@@ -112,7 +117,8 @@ function arrive() {
   wallpaper.disabled = encyclopedia.disabled = false;
   settings = visible.settings;
   transition = null;
-  orbit = 0;
+  orbit = importedOrbit ?? 0;
+  importedOrbit = null;
   if (!inGarden) canvas.setAttribute('aria-label', visible.name + ' (' + visible.species + ')');
   generateSelected();
   requestDraw();
@@ -140,7 +146,7 @@ function switchMode(toGarden) {
 }
 
 function openView(open, catalog) {
-  if (viewing || !renderer || (!inGarden && !visible)) return;
+  if (viewing || !renderer || renderer.switching || (!inGarden && !visible)) return;
   selector.close(false);
   const source = inGarden ? garden.snapshot(cameraPan, cameraTilt * 0.16) : {
     name: transition ? visible.name + ' to ' + transition.flower.name : visible.name,
@@ -148,7 +154,13 @@ function openView(open, catalog) {
     transition: transition && { flower: transition.flower, settings: { ...transition.settings },
       view: transition.view, progress: transition.progress },
   };
+  source.openPlant = id => {
+    switchMode(false);
+    selector.choose(id);
+    studio.open(true);
+  };
   source.paused = paused;
+  source.gpu = renderer.active.gpu;
   viewing = true;
   stopDrawing();
   function resume() {
@@ -164,26 +176,38 @@ function openView(open, catalog) {
 }
 
 function start() {
-  renderer = createRenderer(canvas);
-  garden?.restore(renderer);
-  if (inGarden) wallpaper.disabled = encyclopedia.disabled = false;
   worker = new Worker(new URL('./generate-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data: { catalog, id, geometry } }) => {
     if (catalog) {
-      if (selected) select(selected); // Rebuild after context restoration.
-      else {
-        selector = setupSelector(catalog, select, () => !inGarden && !viewing);
-        garden = createGarden(canvas, catalog, renderer, requestDraw, resize, message);
-        encyclopedia.onclick = () => openView(openBook, catalog);
-        wallpaper.onclick = () => openView(openWallpaper, catalog);
-        document.querySelector('#garden-mode').disabled = false;
-      }
+      selector = setupSelector(catalog, select, () => !inGarden && !viewing && document.getElementById('settings').hidden);
+      garden = createGarden(canvas, catalog, renderer, requestDraw, resize, diagnostics.notice);
+      encyclopedia.onclick = () => openView(openBook, catalog);
+      wallpaper.onclick = () => openView(openWallpaper, catalog);
+      document.querySelector('#garden-mode').disabled = false;
+      sharing(catalog, () => inGarden ? garden.serialize() : {
+        version: 3, mode: 'flower', id: selected.id, settings: selected.settings,
+        orbit, x: pointer.x, y: pointer.y,
+      }, (state, fromLink) => {
+        diagnostics.show(false);
+        if (cinematic) setCinema(false);
+        switchMode(state.mode === 'garden');
+        if (inGarden) garden.restore(state, true, !fromLink);
+        else {
+          selector.choose(state.id);
+          studio.apply(state.settings);
+          pointer.x = pointer.tx = state.x;
+          pointer.y = pointer.ty = state.y;
+          if (visible === selected && !transition) orbit = state.orbit;
+          else importedOrbit = state.orbit;
+        }
+        requestDraw();
+      }, diagnostics.notice);
       return;
     }
     generating = false;
     if (id !== selected.id) return generateSelected();
     transition = {
-      scene: renderer.upload(geometry), flower: selected,
+      scene: renderer.upload(geometry, id), flower: selected,
       view: selected.view ?? {}, settings: selected.settings, progress: 0,
     };
     if (!scene || paused || !studio.preferences.transitions) arrive();
@@ -215,6 +239,7 @@ function setCinema(active) {
   cinematic = active;
   cycleTime = 0;
   if (active) {
+    diagnostics.show(false);
     selector?.close(false);
     restoreStudio = studio.active;
     if (restoreStudio) studio.open(false);
@@ -252,7 +277,35 @@ function watchPixelRatio() {
   }, { once: true });
 }
 
-function init() {
+function attachCanvas(element) {
+  canvas = element;
+  garden?.attach(element);
+  if (viewing) document.querySelector('#book[open], #paper[open]')?.close();
+  element.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    if (element === canvas) renderer.recover('Graphics context lost.');
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (inGarden) return;
+    const bounds = canvas.getBoundingClientRect();
+    pointer.tx = (event.clientX - bounds.left) / bounds.width * 2 - 1;
+    pointer.ty = (event.clientY - bounds.top) / bounds.height * 2 - 1;
+    requestDraw();
+  });
+  let tap;
+  canvas.addEventListener('pointerdown', event => {
+    if (cinematic) tap = event;
+  });
+  canvas.addEventListener('pointerup', event => {
+    if (cinematic && tap && Math.hypot(tap.clientX - event.clientX, tap.clientY - event.clientY) < 6) {
+      setCinema(false);
+    }
+    tap = null;
+  });
+  resize();
+}
+
+async function init() {
   studio = createStudio(key => {
     if (key === 'replay' && paused) togglePause();
     if (key === 'reset') orbit = 0;
@@ -265,44 +318,19 @@ function init() {
   });
   document.querySelector('#flower-mode').onclick = () => switchMode(false);
   document.querySelector('#garden-mode').onclick = () => switchMode(true);
+  diagnostics = setupDiagnostics(() => renderer?.active, choice => renderer.use(choice));
+  renderer = createEngine(canvas, attachCanvas, diagnostics.report);
+  const original = canvas;
+  await renderer.use(preference());
+  if (canvas === original) attachCanvas(canvas);
   start();
   watchPixelRatio();
   window.addEventListener('resize', resize);
-  canvas.addEventListener('pointermove', event => {
-    if (inGarden) return;
-    const bounds = canvas.getBoundingClientRect();
-    pointer.tx = (event.clientX - bounds.left) / bounds.width * 2 - 1;
-    pointer.ty = (event.clientY - bounds.top) / bounds.height * 2 - 1;
-    requestDraw();
-  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopDrawing();
     else requestDraw();
   });
-  canvas.addEventListener('webglcontextlost', event => {
-    event.preventDefault();
-    stopDrawing();
-    worker?.terminate();
-    worker = null;
-    generating = false;
-    garden?.lost();
-    wallpaper.disabled = encyclopedia.disabled = true;
-    renderer = transition = visible = scene = null;
-    message('Waiting for WebGL to recover…');
-  });
-  canvas.addEventListener('webglcontextrestored', start);
-
   cinema.addEventListener('click', () => setCinema(true));
-  let tap;
-  canvas.addEventListener('pointerdown', event => {
-    if (cinematic) tap = event;
-  });
-  canvas.addEventListener('pointerup', event => {
-    if (cinematic && tap && Math.hypot(tap.clientX - event.clientX, tap.clientY - event.clientY) < 6) {
-      setCinema(false);
-    }
-    tap = null;
-  });
   pause.addEventListener('click', togglePause);
   fullscreen.hidden = !document.fullscreenEnabled;
   fullscreen.addEventListener('click', toggleFullscreen);
@@ -312,6 +340,7 @@ function init() {
     resize();
   });
   window.addEventListener('keydown', event => {
+    if (event.target.closest('#settings, #preferences')) return;
     if (viewing || event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
     if (event.target.closest('dialog[open]') || event.target.matches('#garden input')) return;
     if (event.key.toLowerCase() === 'c' || (cinematic && event.key === 'Escape')) {
@@ -334,9 +363,7 @@ function init() {
   });
 }
 
-try {
-  init();
-} catch (error) {
+init().catch(error => {
   message(error.message);
   console.error(error);
-}
+});

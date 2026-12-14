@@ -55,11 +55,15 @@
     get('print').height === h, 'Full preview failed at ' + w + ' × ' + h);
 
   async function run() {
+    const savedGarden = localStorage.getItem('florarium.garden');
     stage.src = '../';
     await until(() => get('flower')?.ariaLabel.startsWith('Lily ('), 'Flower Studio failed to start');
     if (!get('pause').classList.contains('active')) click('pause');
-    const canvas = get('flower'), gl = canvas.getContext('webgl');
-    const viewport = gl.getParameter(gl.VIEWPORT).join();
+    const canvas = get('flower');
+    const gl = canvas.getContext('webgl');
+    const dimensions = () => gl ? gl.getParameter(gl.VIEWPORT).join() : [canvas.width, canvas.height].join();
+    const viewport = dimensions();
+    report(get('engine-info').textContent);
     const anchor = stage.contentWindow.HTMLAnchorElement.prototype;
     const original = anchor.click;
     let download;
@@ -111,7 +115,7 @@
       if (get('format').querySelector('[value=webp]')) await checkFormat('webp', 'lily-781x1353');
       get('paper').close();
       await until(() => get('print').width === 1, 'Wallpaper did not close');
-      assert(gl.getParameter(gl.VIEWPORT).join() === viewport && get('pause').classList.contains('active'),
+      assert(dimensions() === viewport && get('pause').classList.contains('active'),
         'Studio viewport or pause state changed');
 
       click('encyclopedia');
@@ -127,6 +131,7 @@
       }
       get('book').close();
       await new Promise(resolve => get('book').addEventListener('close', resolve, { once: true }));
+      localStorage.removeItem('florarium.garden');
       click('garden-mode');
       await until(() => canvas.ariaBusy === 'false', 'Garden failed to load');
       input('garden-bloom', 0.54);
@@ -138,10 +143,12 @@
       await checkFormat('png', 'garden-' + name.join('-') + '-3440x1440');
       get('paper').close();
       await until(() => get('print').width === 1, 'Garden wallpaper did not close');
-      assert(get('garden-bloom').value === '0.54' && gl.getError() === gl.NO_ERROR, 'Garden or GL state changed');
+      assert(get('garden-bloom').value === '0.54' && (!gl || gl.getError() === gl.NO_ERROR) && canvas === get('flower'), 'Garden or GL state changed');
       report('PASS Studio restoration');
     } finally {
       anchor.click = original;
+      if (savedGarden === null) localStorage.removeItem('florarium.garden');
+      else localStorage.setItem('florarium.garden', savedGarden);
     }
   }
   run().catch(error => { report('FAIL ' + error.message); console.error(error); });

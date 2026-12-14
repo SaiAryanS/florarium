@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Florarium | Renderer recovery checks</title>
+<link rel="icon" href="../bloom.svg">
+<style>
+  body { margin: 3vw; background: #060907; color: #9bf3cf; font: 14px/1.6 monospace; }
+  h1 { font: 30px Georgia, serif; color: white; }
+  canvas { width: min(92vw,800px); aspect-ratio: 4/3; height: auto; }
+</style>
+<h1>Renderer recovery checks</h1>
+<pre id="result" role="status"></pre>
+<canvas></canvas>
+<script type="module">
+  import { createEngine } from '../js/engine/backend.js';
+  import { updateModel, gardenCamera } from '../js/engine/garden-pass.js';
+  import { sunflower } from '../js/flowers/sunflower.js';
+  import { generateFlower } from '../js/engine/geometry.js';
+
+  const report = line => document.querySelector('#result').textContent += line + '\n';
+  function check(value,label) {
+    if (!value) throw new Error(label);
+    report('PASS ' + label);
+  }
+  async function run() {
+    let canvas = document.querySelector('canvas'), message;
+    const engine = createEngine(canvas, el => { canvas = el; engine.resize(); }, text => { message = text; });
+    await engine.use('webgl');
+    const scene = engine.upload(generateFlower(sunflower), sunflower.id);
+    const items = [-1,1].map(sign => {
+      const item = {
+        scene, flower:sunflower, matrix:new Float32Array(16), x:sign*1.65,y:0,z:0,rx:0,ry:0,rz:0,
+        scale:1,bloom:sign>0 ? 1 : 0.8,colour:sign>0 ? null : '#f14944',phase:sign,
+      };
+      updateModel(item);
+      return item;
+    });
+    async function verify() {
+      const camera = gardenCamera(canvas.width/canvas.height,0,0,1);
+      engine.drawGarden(items,camera,0);
+      const { instances, calls } = engine.active.stats;
+      check(instances===2 && calls===(engine.active.gpu ? 3 : 6),engine.active.name+' repeated flowers and draw calls');
+      for(const item of items) {
+        const { x, y } = camera.project(item.x,0.4,0);
+        check(await engine.pickGarden(items,camera,0,x,y)===item,'Individual pick at x = '+item.x);
+      }
+    }
+    await verify();
+    const descriptor = Object.getOwnPropertyDescriptor(navigator,'gpu');
+    try {
+      for (const gpu of [undefined,{requestAdapter:async()=>null},{requestAdapter:async()=>{throw new Error('Denied');}}]) {
+        Object.defineProperty(navigator,'gpu',{configurable:true,value:gpu});
+        await engine.use('auto');
+        check(engine.active.name==='WebGL' && message.includes('unavailable'),'WebGL fallback');
+      }
+    } finally {
+      if (descriptor) Object.defineProperty(navigator,'gpu',descriptor);
+      else delete navigator.gpu;
+    }
+    await engine.use('webgpu');
+    if (engine.active.gpu) {
+      await verify();
+      const first = engine.active;
+      await engine.use('webgl');
+      check(!first.stats.buffers,'WebGPU buffers released');
+      await verify();
+      await engine.use('auto');
+      check(engine.active.name==='WebGPU','Auto uses a working device');
+      const lost = engine.active;
+      lost.gpu.device.destroy();
+      const end = performance.now()+15000;
+      while (engine.active===lost && performance.now()<end) await new Promise(resolve=>setTimeout(resolve,50));
+      check(engine.active.name==='WebGL' && !lost.stats.buffers,'Device loss and resource cleanup');
+      await verify();
+    } else report('SKIP WebGPU · '+message);
+    engine.dispose(scene);
+    check(!engine.active.stats.bytes,'Scene storage released');
+    report('Complete');
+  }
+  run().catch(error=>report('FAIL '+error.message));
+</script>
+</html>

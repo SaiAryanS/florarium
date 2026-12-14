@@ -1,4 +1,5 @@
 import { gardenCamera, updateModel } from './engine/garden-pass.js';
+import { bouquets, composition, gardenKey } from './compositions.js';
 import { clamp } from './engine/math.js';
 import { swatches } from './selector.js';
 
@@ -17,6 +18,75 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   let selected, worker, pending, camera, drag;
   let active = false, initialized = false, serial = 0;
   let yaw = 0, pitch = 0, zoom = 1, seconds = 0;
+  const undo = [], redo = [];
+  let previous, group, loading = false, storageWarning = false;
+  function serialize() {
+    return {
+      version: 3, mode: 'garden', selected: instances.indexOf(selected), yaw, pitch, zoom,
+      items: instances.map(({ flower, name, x, y, z, rx, ry, rz, scale, colour, bloom, phase }) =>
+        ({ id: flower.id, name, x, y, z, rx, ry, rz, scale, colour, bloom, phase })),
+    };
+  }
+  function record(key, save = true, persist = true) {
+    if (loading || !initialized) return;
+    const next = serialize();
+    if (previous && save && (!key || group !== key)) {
+      undo.push(previous);
+      if (undo.length > 64) undo.shift();
+      redo.length = 0;
+    }
+    group = key;
+    previous = next;
+    find('undo').disabled = !undo.length;
+    find('redo').disabled = !redo.length;
+    if (!persist) return;
+    try { localStorage.setItem(gardenKey, JSON.stringify(next)); }
+    catch {
+      if (!storageWarning) message('Garden storage unavailable. Save JSON to keep your edits.');
+      storageWarning = true;
+    }
+  }
+  function restore(state, save = true, persist = true) {
+    loading = true;
+    select(null);
+    drag = null;
+    instances.length = 0;
+    list.replaceChildren();
+    yaw = state.yaw;
+    pitch = state.pitch;
+    setZoom(state.zoom);
+    for (const { id, name, ...values } of state.items) {
+      const flower = catalog.find(f => f.id === id);
+      if (name) values.name = name;
+      add(flower, values);
+    }
+    select(instances[state.selected] ?? instances.at(-1));
+    loading = false;
+    sync();
+    record(null, save, persist);
+  }
+  function step(from, to) {
+    if (!from.length) return;
+    to.push(serialize());
+    restore(from.pop(), false);
+  }
+  find('undo').onclick = () => step(undo, redo);
+  find('redo').onclick = () => step(redo, undo);
+  for (const title of Object.keys(bouquets)) find('bouquet').add(new Option(title, title));
+  find('bouquet').onchange = event => {
+    const items = bouquets[event.target.value];
+    if (items) restore(composition({ items }, catalog));
+    event.target.value = '';
+  };
+  panel.addEventListener('change', () => { group = null; });
+  panel.addEventListener('focusout', () => { group = null; });
+  window.addEventListener('keydown', event => {
+    if (!editing() || (!event.ctrlKey && !event.metaKey) || event.target.closest('input,select,dialog')) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    find(event.shiftKey || key === 'y' ? 'redo' : 'undo').click();
+  });
   const editing = () => active && !document.body.classList.contains('cinematic');
 
   function load() {
@@ -32,7 +102,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
         pending = null;
         const owners = instances.filter(item => item.flower.id === id);
         if (owners.length) {
-          const scene = renderer.upload(geometry);
+          const scene = renderer.upload(geometry, { garden: id });
           assets.set(id, scene);
           for (const item of owners) item.scene = scene;
         }
@@ -73,7 +143,8 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     find('native-colour').setAttribute('aria-pressed', !selected.colour);
   }
 
-  function update() {
+  function update(key) {
+    record(key);
     updateModel(selected);
     refreshControls();
     selected.row.style.setProperty('--color', selected.colour ?? swatches[selected.flower.id]);
@@ -93,6 +164,10 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   function select(item) {
     selected?.row.setAttribute('aria-pressed', false);
     selected = item;
+    if (!loading && previous) {
+      group = null;
+      if (previous.items.length === instances.length) previous.selected = instances.indexOf(selected);
+    }
     find('inspector').hidden = !selected;
     if (selected) {
       selected.row.setAttribute('aria-pressed', true);
@@ -150,7 +225,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
       ...values,
     };
     const base = item.name;
-    for (let i = 2; instances.some(other => other.name === item.name); i++) item.name = base.slice(0, 42) + ' ' + i;
+    for (let i = 2; (!loading || !values.name) && instances.some(other => other.name === item.name); i++) item.name = base.slice(0, 42) + ' ' + i;
     row.append(document.createElement('span'));
     row.firstChild.textContent = item.name;
     row.title = item.name + ' · ' + flower.species;
@@ -159,8 +234,11 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     list.append(row);
     instances.push(item);
     updateModel(item);
-    select(item);
-    sync();
+    if (!loading) {
+      select(item);
+      sync();
+      record();
+    }
     return item;
   }
 
@@ -182,6 +260,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     instances.splice(i, 1);
     select(instances[i] ?? instances[i - 1]);
     sync();
+    record();
   };
   const confirm = find('confirm-clear');
   find('clear-garden').onclick = () => {
@@ -195,6 +274,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     instances.length = 0;
     release();
     sync();
+    record();
   };
   find('add-flower').onclick = find('empty-garden').onclick = () => picker.showModal();
   find('close-library').onclick = () => picker.close();
@@ -214,6 +294,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   name.oninput = () => {
     selected.name = name.value.trim() || selected.flower.name;
     selected.row.firstChild.textContent = tag.textContent = selected.name;
+    record(name);
     selected.row.title = selected.name + ' · ' + selected.flower.species;
   };
   name.onblur = () => { if (selected) name.value = selected.name; };
@@ -244,14 +325,14 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     input.oninput = () => {
       if (!Number.isFinite(input.valueAsNumber)) return;
       selected[key] = clamp(input.valueAsNumber, Number(input.min), Number(input.max));
-      update();
+      update(input);
     };
     input.onblur = () => { if (selected) input.value = selected[key]; };
     input.onkeydown = event => { if (event.key === 'Enter') input.blur(); };
   }
   find('garden-colour').oninput = event => {
     selected.colour = event.target.value;
-    update();
+    update(event.target);
   };
   find('native-colour').onclick = () => {
     selected.colour = null;
@@ -260,6 +341,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
 
   function setZoom(value) {
     zoom = clamp(value, 0.4, 2.5);
+    record();
     find('reset-view').textContent = Math.round(zoom * 100) + '%';
     requestDraw();
   }
@@ -269,40 +351,60 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   };
   find('zoom-in').onclick = () => setZoom(zoom * 1.15);
   find('zoom-out').onclick = () => setZoom(zoom / 1.15);
-  canvas.addEventListener('wheel', event => {
-    if (!editing() || event.ctrlKey) return;
-    event.preventDefault();
-    setZoom(zoom * Math.exp(-0.001 * event.deltaY));
-  }, { passive: false });
+  function attach(element) {
+    canvas = element;
+    drag = null;
+    canvas.addEventListener('wheel', event => {
+      if (!editing() || event.ctrlKey) return;
+      event.preventDefault();
+      setZoom(zoom * Math.exp(-0.001 * event.deltaY));
+    }, { passive: false });
 
-  canvas.addEventListener('pointerdown', event => {
-    if (!editing() || !camera || !event.isPrimary || event.button !== 0) return;
-    const bounds = canvas.getBoundingClientRect();
-    const item = renderer.pickGarden(instances, camera, seconds,
-      (event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height);
-    canvas.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, bounds, item, yaw, pitch, camera };
-    if (item) {
-      select(item);
-      drag.xyz = [item.x, item.y, item.z];
-      drag.depth = camera.project(...drag.xyz).depth;
+    let pressNumber = 0;
+    canvas.addEventListener('pointerdown', async event => {
+      if (!editing() || !camera || !event.isPrimary || event.button !== 0) return;
+      const bounds = canvas.getBoundingClientRect();
+      const state = drag = { token: ++pressNumber, id: event.pointerId, startX: event.clientX, startY: event.clientY,
+        bounds, yaw, pitch, camera, pending: true };
+      canvas.setPointerCapture(event.pointerId);
+      let item;
+      try {
+        item = await renderer.pickGarden(instances, camera, seconds,
+          (event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height);
+      } catch { return; }
+      if (element !== canvas || state.token !== pressNumber || !editing() || (item && !instances.includes(item))) return;
+      state.item = item;
+      state.pending = false;
+      if (item) {
+        select(item);
+        state.xyz = [item.x, item.y, item.z];
+        state.depth = camera.project(...state.xyz).depth;
+      }
+      if (state.move) move(state, state.move);
+    });
+
+    function move(drag, event) {
+      const dx = (event.clientX - drag.startX) / drag.bounds.width;
+      const dy = (event.clientY - drag.startY) / drag.bounds.height;
+      if (drag.item && selected === drag.item) {
+        const delta = drag.camera.drag(dx, dy, drag.depth);
+        [selected.x, selected.y, selected.z] = delta.map((v, i) => +clamp(drag.xyz[i] + v, -5, 5).toFixed(2));
+        update(drag);
+      } else {
+        yaw = drag.yaw + 3.2 * dx;
+        pitch = clamp(drag.pitch + 2.1 * dy, -1.2, 1.2);
+        record(drag);
+        requestDraw();
+      }
     }
-  });
-  canvas.addEventListener('pointermove', event => {
-    if (!editing() || drag?.id !== event.pointerId) return;
-    const dx = (event.clientX - drag.startX) / drag.bounds.width;
-    const dy = (event.clientY - drag.startY) / drag.bounds.height;
-    if (drag.item && selected === drag.item) {
-      const delta = drag.camera.drag(dx, dy, drag.depth);
-      [selected.x, selected.y, selected.z] = delta.map((v, i) => +clamp(drag.xyz[i] + v, -5, 5).toFixed(2));
-      update();
-    } else {
-      yaw = drag.yaw + 3.2 * dx;
-      pitch = clamp(drag.pitch + 2.1 * dy, -1.2, 1.2);
-      requestDraw();
-    }
-  });
-  canvas.addEventListener('lostpointercapture', () => { drag = null; });
+    canvas.addEventListener('pointermove', event => {
+      if (!editing() || drag?.id !== event.pointerId) return;
+      if (drag.pending) drag.move = event;
+      else move(drag, event);
+    });
+    canvas.addEventListener('lostpointercapture', () => { drag = null; });
+  }
+  attach(canvas);
 
   function setActive(value) {
     active = value;
@@ -311,9 +413,12 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     if (active) {
       if (!initialized) {
         initialized = true;
-        add(catalog.find(f => f.id === 'phalaenopsis'), { x: -1.88, y: 0.12, z: -0.32, scale: 1, rz: 13 });
-        add(catalog.find(f => f.id === 'dendrobium'), { x: 1.97, y: 0.08, z: -0.38, scale: 0.99, rz: -15 });
-        add(catalog.find(f => f.id === 'cattleya'), { x: 0.1, y: -0.45, z: 0.71, scale: 0.78 });
+        let saved;
+        try {
+          const json = localStorage.getItem(gardenKey);
+          if (json) saved = composition(JSON.parse(json), catalog);
+        } catch { /* Discard an unreadable local record. */ }
+        restore(saved?.items ? saved : composition({ items: bouquets['Orchid trio'] }, catalog), false, false);
       }
       showPanel(!panel.hidden);
       sync();
@@ -340,7 +445,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   }
 
   return {
-    draw, setActive,
+    draw, setActive, attach, serialize, restore,
     snapshot(pan, tilt) {
       const items = instances.map(({ flower, matrix, scale, bloom, colour, phase }) =>
         ({ flower, matrix: matrix.slice(), scale, bloom, colour, phase }));
@@ -348,7 +453,5 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
         name: ['Garden', ...instances.slice(0, 3).map(item => item.name)].join(' '),
         focus: selected?.flower.id ?? instances[0]?.flower.id };
     },
-    lost() { renderer = null; release(); },
-    restore(next) { renderer = next; if (active) load(); },
   };
 }

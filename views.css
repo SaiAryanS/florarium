@@ -1,7 +1,4 @@
 /* Shared fullscreen workspaces sit above the studio without reflowing it. */
-#modes :is(#wallpaper, #encyclopedia) { gap: 6px; padding: 0 11px; }
-#modes svg { width: 17px; height: 17px; }
-#modes #wallpaper { border-left: var(--line); border-radius: 0 20px 20px 0; }
 #modes button:disabled, .view button:disabled { opacity: .45; cursor: wait; }
 .view {
   margin: 0; padding: 0; border: 0;
@@ -78,9 +75,10 @@
 .export-bar { padding: 17px 22px max(17px, env(safe-area-inset-bottom)); border-top: var(--panel-line); }
 #export { width: 100%; background: var(--mint); color: #0c241b; font-weight: 600; height: 43px; }
 #export:hover { background: #bbffe4; }
-@media (max-width: 1030px), (max-height: 540px) {
-  #modes span { display: none; }
+@media (max-width: 954px), (max-height: 540px) {
+  #modes span, #modes [aria-pressed] svg { display: none; }
   #modes :is(#wallpaper, #encyclopedia) { padding: 0 9px; }
+  #modes #wallpaper { border-left: var(--line); border-radius: 0 20px 20px 0; }
 }
 @media (max-width: 850px) {
   #paper { grid-template-columns: minmax(0,1fr) 286px; }
@@ -135,7 +133,7 @@
 #book-list i { font: italic 13px Georgia, serif; color: var(--muted); }
 #study { display: grid; min-height: 0; grid-template-rows: minmax(0,1fr) auto; background: black; }
 #specimen-area { position: relative; display: grid; place-items: center; min-height: 0; }
-.view canvas#specimen { position: absolute; cursor: grab; }
+.view canvas#specimen { position: absolute; inset: 0; cursor: grab; }
 .view canvas#specimen:active { cursor: grabbing; }
 .view canvas#specimen:focus-visible { outline-offset: -4px; }
 .study-nav { display: none; }
@@ -184,7 +182,7 @@
 
 /* Keep both tools clear of the camera buttons in tablet and landscape headers. */
 @media (min-width: 736px) and (max-width: 954px), (min-width: 621px) and (max-height: 540px) {
-  body #modes, body:not(.gardening) #modes { position: static; transform: none; }
+  #modes { position: static; transform: none; }
 }
 @media (min-width: 621px) and (max-width: 705px) and (max-height: 540px) {
   .controls button { width: 36px; height: 36px; }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florarium | Renderer benchmark</title>
+<link rel="icon" href="../bloom.svg">
+<style>
+  body { margin: 3vw; background: #060907; color: #9bf3cf; font: 14px/1.6 monospace; }
+  h1 { font: 30px Georgia, serif; color: white; }
+  button { font: inherit; padding: 6px 18px; background: #9bf3cf; border-radius: 18px; }
+  #stage { overflow: hidden; height: min(48vh,720px); background: black; display: grid; place-content: center; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>Florarium renderer benchmark</h1>
+<p>Keep this page visible. Each workload runs 20 warm-up frames followed by 100 timed frames. The export test measures rendering, readback and PNG encoding.</p>
+<button id="run">Run comparison</button>
+<pre id="result" role="status"></pre>
+<div id="stage"></div>
+<script type="module" src="benchmark.js"></script>
+</html>

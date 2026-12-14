@@ -37,6 +37,7 @@ function describe(entry) {
 
 export function openBook(source, done, catalog) {
   const flowers = catalog.filter(flower => botany[flower.id]);
+  let painting, openId, blooming = false;
   let current, scene, model, camera, raf, last, drag, ready;
   let paused = source.paused || matchMedia('(prefers-reduced-motion: reduce)').matches;
   function fail(error) {
@@ -47,24 +48,37 @@ export function openBook(source, done, catalog) {
   function schedule() {
     if (ready && !raf && book.open) raf = requestAnimationFrame(draw);
   }
-  function draw(now) {
+  async function draw(now) {
     raf = 0;
     if (!ready || !book.open) return;
-    if (!paused && last) model.time += Math.min((now - last) / 1000, 0.08);
+    if (painting === scene) { schedule(); return; }
+    if (!paused && last) {
+      const dt = Math.min((now - last) / 1000, 0.08);
+      model.time += dt;
+      if (blooming) {
+        model.settings.bloom = Math.min(1, model.settings.bloom + dt / 6.5);
+        if (model.settings.bloom === 1) blooming = false;
+      }
+    }
     last = now;
     const { clientWidth: w, clientHeight: h } = area;
     if (!w || !h) return;
     const dpr = Math.min(2, devicePixelRatio, 2000 / Math.max(w, h));
+    const active = painting = scene;
     try {
-      scene.render(canvas, Math.round(w * dpr), Math.round(h * dpr), camera);
+      await scene.render(canvas, Math.round(w * dpr), Math.round(h * dpr), camera);
+      if (scene !== active || !book.open) return;
       status.hidden = true;
       if (!paused) schedule();
     } catch (error) {
-      fail(error.message);
+      if (scene === active && book.open) fail(error.message);
+    } finally {
+      if (painting === active) painting = null;
     }
   }
 
   function show(index) {
+    blooming = false;
     current = (index + flowers.length) % flowers.length;
     const flower = flowers[current];
     picker.value = flower.id;
@@ -80,7 +94,7 @@ export function openBook(source, done, catalog) {
     status.hidden = false;
     status.textContent = 'Growing ' + flower.name.toLowerCase() + '…';
     camera = defaultCamera();
-    model = { flower, settings: { zoom: 0.89, density: 1 }, x: 0, y: 0, orbit: 0, time: 0 };
+    model = { gpu: source.gpu, flower, settings: { zoom: 0.89, density: 1 }, x: 0, y: 0, orbit: 0, time: 0 };
     scene = previewScene(model, () => { ready = true; schedule(); }, fail);
   }
 
@@ -115,6 +129,18 @@ export function openBook(source, done, catalog) {
   picker.onchange = () => show(picker.selectedIndex);
   get('prev-plant').onclick = () => show(current - 1);
   get('next-plant').onclick = () => show(current + 1);
+  get('model-bloom').onclick = () => {
+    model.settings.bloom = 0;
+    blooming = true;
+    last = 0;
+    paused = false;
+    pause.textContent = 'Pause';
+    schedule();
+  };
+  get('model-studio').onclick = () => {
+    openId = flowers[current].id;
+    book.close();
+  };
   get('model-reset').onclick = () => { camera = defaultCamera(); schedule(); };
   pause.textContent = paused ? 'Resume' : 'Pause';
   pause.onclick = () => {
@@ -157,6 +183,7 @@ export function openBook(source, done, catalog) {
     scene?.close();
     canvas.width = canvas.height = 1;
     done();
+    if (openId) source.openPlant(openId);
   };
   book.showModal();
   const id = source.focus ?? source.flower?.id;
