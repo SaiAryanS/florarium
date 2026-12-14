@@ -15,6 +15,9 @@ attribute vec3 bPos;
 uniform float uProgress, uSurplus, uToDensity;
 uniform vec4 uToTint;
 uniform mat3 uR;
+uniform bool uGarden;
+uniform mat4 uModel;
+uniform vec4 uPick;
 uniform float uT, uF, uAsp, uOffset, uPs, uAlpha, uBias, uHair;
 uniform float uSwing, uBreeze;
 varying vec4 vC;
@@ -138,11 +141,19 @@ void main() {
     opacity *= smoothstep(0.0, 0.86, uBloom);
   }
 
+  // Local deformation precedes the instance transform. A shared, more
+  // distant camera keeps the composition in one depth space.
+  if (uGarden) p = 0.5 * (uModel * vec4(p, 1.0)).xyz;
   vec3 q = uR * p;
   float w = 6.0 - q.z;
   gl_Position = vec4(q.x*uF/uAsp, (q.y + uOffset)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = size * 6.0 / w;
   vC = vec4(ink, opacity * (1.0 - 0.45*tip));
+  if (uPick.a > 0.0) {
+    // Hidden veins and threads must not intercept presses on a closed bud.
+    if (opacity < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vC = uPick;
+  }
 }`;
 
 export const fragmentShader = `

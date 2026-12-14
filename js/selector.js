@@ -1,9 +1,12 @@
 export const swatches = {
+  phalaenopsis: '#ffcce7', cattleya: '#e665dd', dendrobium: '#c9a8fe',
   lily: '#fe7ca9', 'spider-lily': '#ff463a', rose: '#d42147', lotus: '#ffb7d6',
   'cherry-blossom': '#ffe8f0', sunflower: '#ffca39', wisteria: '#bd99ff', 'butterfly-pea': '#7775ff',
 };
 
-export function setupSelector(flowers, onSelect) {
+const keys = '1234567890-';
+
+export function setupSelector(flowers, onSelect, enabled = () => true) {
   const selector = document.querySelector('#selector');
   const trigger = document.querySelector('#current');
   const list = document.querySelector('#species');
@@ -18,7 +21,7 @@ export function setupSelector(flowers, onSelect) {
     item.setAttribute('role', 'option');
     item.style.setProperty('--color', swatches[flower.id] ?? 'var(--mint)');
     item.textContent = flower.name;
-    item.dataset.key = index + 1;
+    item.dataset.key = keys[index] ?? '';
     item.addEventListener('click', () => choose(index));
     return item;
   });
@@ -65,11 +68,11 @@ export function setupSelector(flowers, onSelect) {
     if (!selector.contains(event.target)) close(false);
   });
   window.addEventListener('keydown', event => {
-    if (event.target.matches('input') || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!enabled() || event.target.matches('input') || event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key;
-    const shortcut = /^[1-9]$/.test(key) && Number(key) <= flowers.length;
-    if (shortcut) {
-      choose(Number(key) - 1);
+    const shortcut = keys.indexOf(key);
+    if (shortcut >= 0 && shortcut < flowers.length) {
+      choose(shortcut);
       event.preventDefault();
       return;
     }

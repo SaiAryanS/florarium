@@ -1,5 +1,6 @@
 import { STRIDE, FIBER_STRIDE } from './geometry.js';
 import { randomSource, rotation, smooth } from './math.js';
+import { createGardenPass } from './garden-pass.js';
 import { vertexShader, fragmentShader } from './shaders.js';
 
 function createProgram(gl) {
@@ -31,7 +32,7 @@ export function createRenderer(canvas) {
   const link = target[1];
   const u = {};
   for (const name of ['R', 'T', 'F', 'Asp', 'Offset', 'Ps', 'Alpha', 'Bias', 'Hair', 'Swing', 'Breeze', 'Wind', 'Tint', 'Density', 'Pollen',
-    'ToDensity', 'ToTint', 'Progress', 'Surplus', 'Bloom', 'ToBloom']) {
+    'ToDensity', 'ToTint', 'Progress', 'Surplus', 'Bloom', 'ToBloom', 'Garden', 'Model', 'Pick']) {
     u[name] = gl.getUniformLocation(program, 'u' + name);
   }
   const matrix = new Float32Array(9);
@@ -88,7 +89,7 @@ export function createRenderer(canvas) {
     gl.vertexAttribPointer(locations[3], 3, gl.FLOAT, false, bytes, base + 44);
   }
 
-  function drawBatch(batch, mode, alpha, bias, animated = false) {
+  function drawBatch(batch, mode, alpha, bias, animated = false, count = batch.count) {
     if (!batch.count || !alpha) return;
     bind(batch, source);
     if (animated) {
@@ -97,7 +98,7 @@ export function createRenderer(canvas) {
     }
     gl.uniform1f(u.Alpha, alpha);
     gl.uniform1f(u.Bias, bias);
-    gl.drawArrays(mode, 0, batch.count);
+    gl.drawArrays(mode, 0, count);
     if (animated) gl.disableVertexAttribArray(link);
   }
 
@@ -201,6 +202,6 @@ export function createRenderer(canvas) {
   }
 
   resize();
-  return { resize, upload, draw, dispose };
+  return { resize, upload, draw, dispose, ...createGardenPass(gl, u, drawBatch, setTint) };
 }
 

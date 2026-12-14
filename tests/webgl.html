@@ -31,6 +31,7 @@
 <script type="module">
   import { STRIDE, FIBER_STRIDE, generateFlower } from '../js/engine/geometry.js';
   import { createRenderer } from '../js/engine/renderer.js';
+  import { gardenCamera, updateModel } from '../js/engine/garden-pass.js';
   import { flowers } from '../js/flowers/index.js';
 
   const output = document.querySelector('#result');
@@ -57,6 +58,32 @@
       }
       assert(lit > width * height * 0.01, 'Empty frame');
       return pixels;
+    }
+
+    function checkGarden(flower, scene) {
+      const camera = gardenCamera(width / height, 0, 0, 1);
+      const plant = (x, z, colour) => {
+        const item = {
+          flower, scene, matrix: new Float32Array(16), phase: 0,
+          x, y: 0, z, rx: 0, ry: 0, rz: 0, scale: 1, bloom: 1, colour,
+        };
+        updateModel(item);
+        return item;
+      };
+      const back = plant(-0.8, -1, null);
+      const front = plant(0.8, 1, '#fd2383');
+      const pair = [back, front];
+      const pick = x => renderer.pickGarden(pair, camera, 1, x, 0.46);
+      renderer.drawGarden(pair, camera, 1);
+      assert(pick(0.3) === back && pick(0.7) === front, 'Shared instances not individually pickable');
+      assert(pick(0.5) === front && !pick(0.95), 'Overlapping or empty pick failed');
+      pair.reverse();
+      assert(pick(0.5) === front, 'Selection followed draw order instead of depth');
+      Object.assign(front, { x: 2.6, ry: 24, rz: 33, scale: 0.6, bloom: 0.47 });
+      updateModel(front);
+      renderer.drawGarden(pair, camera, 1);
+      assert(pick(0.5) === back && back.matrix[12] < 0, 'Transforms are coupled');
+      assert(gl.getError() === gl.NO_ERROR, 'Garden WebGL error');
     }
 
     const referenceCounts = { lily: [373060, 6000, 16210], 'spider-lily': [302150, 12120, 7560] };
@@ -126,6 +153,7 @@
       }
       previous = { scene, view: flower.view, settings: {} };
 
+      if (flower.id === 'sunflower') checkGarden(flower, scene);
       const animated = render(scene, flower.view, 2);
       const turned = render(scene, flower.view, 0, 1);
       assert(initial.some((v, i) => v !== animated[i]), 'No animation');
@@ -145,6 +173,7 @@
       output.textContent += 'PASS (' + points + ' points, ' + (counts[1] + counts[2]) + ' lines)\n';
     }
     dispose(previous.scene);
+    output.textContent += 'Garden — PASS (shared geometry, transforms, depth and selection)\n';
   }
 
   try {

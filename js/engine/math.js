@@ -60,6 +60,10 @@ export function frame(center, axis) {
 export function rotation(matrix, time, x, y, orbit = 0) {
   const yaw = Math.sin(time * 0.23) * 0.10 + x * 0.28 + orbit;
   const pitch = Math.sin(time * 0.17 + 1) * 0.04 + y * 0.16;
+  return cameraRotation(matrix, yaw, pitch);
+}
+
+export function cameraRotation(matrix, yaw, pitch) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cx = Math.cos(pitch), sx = Math.sin(pitch);
   matrix[0] = cy;

@@ -1,6 +1,7 @@
 import { createRenderer } from './engine/renderer.js';
 import { setupSelector } from './selector.js';
 import { smooth } from './engine/math.js';
+import { createGarden } from './garden.js';
 import { createStudio } from './studio.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -13,7 +14,7 @@ const status = document.querySelector('#status');
 const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 let renderer, worker, scene, visible, selected, selector;
 let cinematic = false, restoreStudio = false, cycleTime = 0, cameraTime = 0, cameraWeight = 0;
-let generating = false;
+let generating = false, garden, inGarden = false, restorePanel = false;
 let settings, studio, transition, orbit = 0;
 let paused = reduced.matches, time = 0, last = 0, pending = 0;
 
@@ -23,16 +24,18 @@ function message(text = '') {
 }
 
 function requestDraw() {
-  if (!pending && !document.hidden && scene) {
+  if (!pending && !document.hidden && renderer && (scene || inGarden)) {
     pending = requestAnimationFrame(draw);
   }
 }
 
 function draw(now) {
   pending = 0;
+  // A workspace switch can precede the first worker response.
+  if (!renderer || (!inGarden && !scene)) return;
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
   last = now;
-  if (!paused) {
+  if (!paused && !inGarden) {
     if (transition) {
       // A new choice shortens the current flight, without interrupting it.
       transition.progress += dt / (selected === transition.flower ? 2.65 : 0.48);
@@ -42,14 +45,24 @@ function draw(now) {
     time += dt * speed;
     if (visible === selected && !transition) studio.advanceBloom(dt * speed);
     if (settings.auto && !transition && !cinematic) orbit += dt * speed * 0.16;
+  }
+  if (!paused) {
     if (cinematic || cameraWeight > 0) cameraTime += dt;
     const cameraGoal = cinematic && !reduced.matches ? 1 : 0;
     cameraWeight += (cameraGoal - cameraWeight) * (1 - Math.exp(-2 * dt));
     if (cameraWeight < 0.0001) cameraWeight = 0;
-    if (cinematic && studio.preferences.cycle && !generating && !transition) {
+    if (!inGarden && cinematic && studio.preferences.cycle && !generating && !transition) {
       cycleTime += dt;
       if (cycleTime >= 12) selector.next();
     }
+  }
+
+  const pan = cameraWeight * 0.54 * Math.sin(cameraTime * 0.163);
+  const tilt = cameraWeight * 0.62 * Math.sin(cameraTime * 0.19);
+  if (inGarden) {
+    const populated = garden.draw(paused ? 0 : dt, pan, 0.16 * tilt);
+    if (!paused && populated) requestDraw();
+    return;
   }
 
   // Match the reference's 5% easing at 60 Hz on variable-refresh displays.
@@ -57,8 +70,6 @@ function draw(now) {
   pointer.x += (pointer.tx - pointer.x) * ease;
   pointer.y += (pointer.ty - pointer.y) * ease;
   const yaw = transition ? Math.atan2(Math.sin(orbit), Math.cos(orbit)) * (1 - smooth(0, 1, transition.progress)) : orbit;
-  const pan = cameraWeight * 0.54 * Math.sin(cameraTime * 0.163);
-  const tilt = cameraWeight * 0.62 * Math.sin(cameraTime * 0.19);
   renderer.draw(scene, visible.view, time, pointer.x, pointer.y + tilt, settings, yaw + pan, transition);
   const moving = Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.0001;
   if (!paused || moving) requestDraw();
@@ -82,7 +93,7 @@ function select(flower) {
 function generateSelected() {
   if (!worker || generating || transition) return;
   generating = selected !== visible;
-  canvas.setAttribute('aria-busy', generating);
+  if (!inGarden) canvas.setAttribute('aria-busy', generating);
   if (generating) worker.postMessage(selected.id);
 }
 
@@ -93,18 +104,43 @@ function arrive() {
   settings = visible.settings;
   transition = null;
   orbit = 0;
-  canvas.setAttribute('aria-label', visible.name + ' (' + visible.species + ')');
+  if (!inGarden) canvas.setAttribute('aria-label', visible.name + ' (' + visible.species + ')');
   generateSelected();
   requestDraw();
 }
 
+function switchMode(toGarden) {
+  if (!garden || cinematic || inGarden === toGarden) return;
+  inGarden = toGarden;
+  selector.close(false);
+  if (inGarden) {
+    restorePanel = studio.active;
+    if (restorePanel) studio.open(false);
+  }
+  garden.setActive(inGarden);
+  if (!inGarden) {
+    if (restorePanel) studio.open(true);
+    canvas.setAttribute('aria-busy', Boolean(transition || generating));
+    if (visible) canvas.setAttribute('aria-label', visible.name + ' (' + visible.species + ')');
+  }
+  document.querySelector('#flower-mode').setAttribute('aria-pressed', !inGarden);
+  document.querySelector('#garden-mode').setAttribute('aria-pressed', inGarden);
+  last = 0;
+  resize();
+}
+
 function start() {
   renderer = createRenderer(canvas);
+  garden?.restore(renderer);
   worker = new Worker(new URL('./generate-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data: { catalog, id, geometry } }) => {
     if (catalog) {
       if (selected) select(selected); // Rebuild after context restoration.
-      else selector = setupSelector(catalog, select);
+      else {
+        selector = setupSelector(catalog, select, () => !inGarden);
+        garden = createGarden(canvas, catalog, renderer, requestDraw, resize, message);
+        document.querySelector('#garden-mode').disabled = false;
+      }
       return;
     }
     generating = false;
@@ -148,6 +184,7 @@ function setCinema(active) {
     document.activeElement.blur();
   }
   document.body.classList.toggle('cinematic', active);
+  if (inGarden) resize();
   if (!active) {
     if (restoreStudio) studio.open(true);
     cinema.focus({ preventScroll: true });
@@ -166,7 +203,7 @@ async function toggleFullscreen() {
 }
 
 function resize() {
-  renderer.resize();
+  renderer?.resize();
   requestDraw();
 }
 
@@ -189,10 +226,13 @@ function init() {
   reduced.addEventListener('change', () => {
     if (reduced.matches && !paused) togglePause();
   });
+  document.querySelector('#flower-mode').onclick = () => switchMode(false);
+  document.querySelector('#garden-mode').onclick = () => switchMode(true);
   start();
   watchPixelRatio();
   window.addEventListener('resize', resize);
   canvas.addEventListener('pointermove', event => {
+    if (inGarden) return;
     const bounds = canvas.getBoundingClientRect();
     pointer.tx = (event.clientX - bounds.left) / bounds.width * 2 - 1;
     pointer.ty = (event.clientY - bounds.top) / bounds.height * 2 - 1;
@@ -208,7 +248,8 @@ function init() {
     worker?.terminate();
     worker = null;
     generating = false;
-    transition = visible = scene = null;
+    garden?.lost();
+    renderer = transition = visible = scene = null;
     message('Waiting for WebGL to recover…');
   });
   canvas.addEventListener('webglcontextrestored', start);
@@ -234,16 +275,18 @@ function init() {
   });
   window.addEventListener('keydown', event => {
     if (event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.target.closest('dialog[open]') || event.target.matches('#garden input')) return;
     if (event.key.toLowerCase() === 'c' || (cinematic && event.key === 'Escape')) {
       setCinema(!cinematic);
       return;
     }
     if (event.key === 'Escape' && studio.active) return studio.open(false);
-    if (!cinematic && event.key.toLowerCase() === 's' && !document.querySelector('#tune').disabled) {
+    if (!inGarden && !cinematic && event.key.toLowerCase() === 's' && !document.querySelector('#tune').disabled) {
       studio.open(!studio.active);
       return;
     }
     if (event.target.matches('input') || event.target.closest('#studio')) return;
+    if (event.key === ' ' && event.target.closest('#modes [aria-pressed="false"], #garden, #layers')) return;
     if (event.key === ' ') {
       event.preventDefault();
       togglePause();

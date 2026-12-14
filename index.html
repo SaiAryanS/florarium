@@ -4,17 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <title>Florarium</title>
+  <title>Florarium v2.0 — The Garden Update</title>
   <link rel="icon" href="bloom.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="garden.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <main>
     <canvas id="flower" role="img" aria-label="Procedural flower"></canvas>
     <header>
-      <h1><img src="bloom.svg" width="36" height="36" alt="">Florarium</h1>
+      <h1 title="v2.0 · The Garden Update"><img src="bloom.svg" width="36" height="36" alt="">Florarium</h1>
+      <nav id="modes" aria-label="Workspace">
+        <button id="flower-mode" aria-pressed="true">Flower Studio</button>
+        <button id="garden-mode" aria-pressed="false" disabled>Garden Studio</button>
+      </nav>
       <div class="controls">
+        <button type="button" id="layers" aria-label="Garden objects" title="Garden objects" aria-expanded="true" aria-controls="garden-panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
+        </button>
         <button type="button" id="tune" aria-label="Flower studio" title="Flower studio (S)" aria-expanded="false" aria-controls="studio" aria-keyshortcuts="s" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h4m5 0h7M4 17h8m5 0h3"/>
@@ -75,6 +83,66 @@
       </button>
       <div id="species" tabindex="-1" role="listbox" aria-label="Choose a flower" hidden></div>
     </nav>
+    <section id="garden" aria-label="Garden Studio" hidden>
+      <aside id="garden-panel" aria-label="Garden objects">
+        <div class="studio-heading">
+          <h2>Garden <span id="plant-count"></span></h2>
+          <button id="add-flower" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Add flower
+          </button>
+        </div>
+        <div id="objects" role="group" aria-label="Flowers in this garden"></div>
+        <div id="inspector" hidden>
+          <div class="object-title">
+            <input type="text" id="instance-name" aria-label="Flower name" maxlength="48" autocomplete="off" spellcheck="false">
+            <button id="duplicate" title="Duplicate flower" aria-label="Duplicate flower">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M15 5V4H4v11h1"/></svg>
+            </button>
+            <button id="remove" title="Remove flower" aria-label="Remove flower">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg>
+            </button>
+          </div>
+          <i id="instance-species"></i>
+          <div id="position" role="group" aria-label="Position">Position</div>
+          <div id="orientation" role="group" aria-label="Rotation in degrees">Rotation <span>°</span></div>
+          <label class="adjust" for="scale">Scale<output for="scale"></output>
+            <input id="scale" type="range" min="0.2" max="2" step="0.01">
+          </label>
+          <label class="adjust" for="garden-bloom">Bloom<output for="garden-bloom"></output>
+            <input id="garden-bloom" type="range" min="0" max="1" step="0.01">
+          </label>
+          <div class="instance-colour">
+            <label for="garden-colour">Petal colour</label>
+            <button id="native-colour">Original</button>
+            <input type="color" id="garden-colour" aria-label="Petal colour">
+          </div>
+        </div>
+        <button id="clear-garden">Clear garden</button>
+      </aside>
+      <div id="plant-tag" hidden></div>
+      <div id="garden-view">
+        <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+        <button id="reset-view" title="Reset garden view" aria-label="Reset garden view">100%</button>
+        <button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <span>Drag a flower to move it · Drag the background to orbit</span>
+      </div>
+      <button id="empty-garden" hidden>Add your first flower</button>
+      <dialog id="library" aria-labelledby="library-title">
+        <div class="studio-heading">
+          <h2 id="library-title">Add a flower</h2>
+          <button id="close-library" aria-label="Close flower collection">×</button>
+        </div>
+        <div id="library-items"></div>
+      </dialog>
+      <dialog id="confirm-clear" aria-labelledby="clear-title">
+        <h2 id="clear-title">Clear the garden?</h2>
+        <p>This will remove every flower in this composition.</p>
+        <form method="dialog">
+          <button value="cancel" autofocus>Cancel</button>
+          <button id="confirm-remove" value="clear">Clear garden</button>
+        </form>
+      </dialog>
+    </section>
     <p id="status" role="status" hidden></p>
     <noscript>Enable JavaScript to view the flowers.</noscript>
   </main>

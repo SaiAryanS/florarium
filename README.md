@@ -1,6 +1,6 @@
-# Florarium
+# Florarium v2.0 — The Garden Update
 
-Florarium is a client-side WebGL garden with eight procedurally generated flowers. Each plant is drawn with coloured points and thin lines on black. Open the flower studio to change the light-catching pigment, unfold a bud or set the camera in motion. Switching species sends the grains through a drifting cloud before the next flower forms.
+Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Switch workspaces at the top of the page. The composition and studio settings stay in memory until the page reloads.
 
 ## Run locally
 
@@ -16,10 +16,14 @@ Any static server that serves JavaScript modules will work. Browsers can block E
 
 ## Controls
 
+Both workspaces support pause, fullscreen and cinematic mode. In Garden Studio, cinematic mode moves around the composition and hides the selection label and editor. Automatic species cycling applies only to Flower Studio.
+
+### Flower Studio
+
 | Action | Input |
 | --- | --- |
 | Previous or next flower | Use the arrows beside the name or press ← or → |
-| Choose a flower directly | Press a number from 1 to 8 |
+| Choose a flower directly | Press 1–9 for the first nine entries, 0 for Cattleya or the minus key for Dendrobium |
 | Open the list | Click the flower name or press ↑ or ↓ |
 | Navigate the open list | Arrow keys, Home or End |
 | Choose or dismiss | Enter or Space selects, Escape dismisses |
@@ -32,7 +36,7 @@ Any static server that serves JavaScript modules will work. Browsers can block E
 
 Arrow keys adjust a focused slider. Space activates a focused studio control. On narrow screens the studio becomes a scrollable bottom panel. Close it to return to the species selector.
 
-### Flower studio
+### Customisation
 
 Each species keeps its own settings until the page reloads. **Reset** restores the selected flower's original palette, full particle count, mature pose, framing and motion. The two playback options for transitions and cinematic cycling apply to the whole collection.
 
@@ -54,6 +58,22 @@ Each species keeps its own settings until the page reloads. **Reset** restores t
 
 **Pause** freezes the flower, camera animation, bloom replay, cycling and any active transition. Pointer input and studio edits still work. Choosing a new species while paused skips the transition. With reduced motion enabled in the operating system, Florarium starts paused, disables transitions and avoids automatic cinematic camera motion. You can resume, replay a bloom or enable transitions explicitly.
 
+### Garden Studio
+
+The first visit opens an editable arrangement of the three orchids. Choose **Clear garden** and confirm to start with an empty scene. The layers button shows or hides the editor. On phones, scroll inside the lower panel to reach the transform, colour and bloom controls.
+
+| Action | Input |
+| --- | --- |
+| Add a plant | Choose **Add flower** and pick any of the eleven varieties. Add the same variety as often as you like. |
+| Select | Click or tap the visible plant, or choose its row in the garden list. The list also reaches plants hidden behind others. |
+| Move | Drag the plant in the plane of the camera. Use the X, Y and Z fields to set its world position precisely. In the initial view, positive X goes right, Y goes up and Z comes toward you. |
+| Rotate and resize | Enter X, Y and Z rotation angles in degrees and drag **Scale**. |
+| Recolour and bloom | Choose **Petal colour** or **Original**, then scrub **Bloom**. These edits affect only the selected instance. |
+| Rename | Edit the name above its botanical label. |
+| Duplicate or remove | Use the overlapping squares or trash button beside the name. A copy starts beside its source and can be edited independently. |
+| Inspect the scene | Drag empty space to orbit. Scroll or use − and + to zoom. Press the zoom percentage to restore the original camera. |
+| Clear | Choose **Clear garden** and confirm. Cancel or Escape preserves every plant. |
+
 ## Collection
 
 The botanical links lead to NC State Extension's photo galleries. They were used to compare the silhouettes, petal folds, foliage and flower centres during development. The engine does not load the photographs.
@@ -68,6 +88,9 @@ The botanical links lead to NC State Extension's photo galleries. They were used
 | 6 | [Sunflower](js/flowers/sunflower.js) | [*Helianthus annuus*](https://plants.ces.ncsu.edu/plants/helianthus-annuus/) | Two rows of golden rays and 987 brown and amber florets arranged at the golden angle |
 | 7 | [Wisteria](js/flowers/wisteria.js) | [*Wisteria floribunda*](https://plants.ces.ncsu.edu/plants/wisteria-floribunda/) | Six swaying clusters with lavender upper petals, violet keels and tapered tips of closed buds |
 | 8 | [Butterfly pea](js/flowers/butterfly-pea.js) | [*Clitoria ternatea*](https://plants.ces.ncsu.edu/plants/clitoria-ternatea/) | Twining shoots, pleated blue fans and folded wings around a pale yellow throat |
+| 9 | [Moth orchid](js/flowers/phalaenopsis.js) | [*Phalaenopsis*](https://plants.ces.ncsu.edu/plants/phalaenopsis/) | Arching spike, broad lateral petals, three sepals, spotted lips and basal leaves |
+| 0 | [Cattleya orchid](js/flowers/cattleya.js) | [*Cattleya*](https://plants.ces.ncsu.edu/plants/cattleya/) | Ruffled lavender petals and a projecting magenta trumpet with a golden throat |
+| − | [Dendrobium orchid](js/flowers/dendrobium.js) | [*Dendrobium*](https://plants.ces.ncsu.edu/plants/dendrobium/) | Jointed canes, narrow tepals and small violet-eyed blooms |
 
 The original [lily.html](lily.html) and [preview](preview.png) remain available for comparison.
 
@@ -77,7 +100,9 @@ The original [lily.html](lily.html) and [preview](preview.png) remain available 
 | --- | --- |
 | [index.html](index.html), [style.css](style.css), [selector.js](js/selector.js) | Responsive controls, names, keyboard navigation and the species list |
 | [studio.js](js/studio.js) | Studio controls, per-species profiles, shared playback options and bloom progress |
-| [main.js](js/main.js) | Selection, animation clocks, transitions, cinematic camera, pointer input, pause, fullscreen and context recovery |
+| [garden.js](js/garden.js), [garden.css](garden.css) | Composition, plant list, independent edits, camera input and lifetime of shared garden buffers |
+| [garden-pass.js](js/engine/garden-pass.js) | Model and camera matrices, depth-aware drawing and picking |
+| [main.js](js/main.js) | Workspace switching, selection, animation clocks, transitions, cinematic camera, pointer input, pause, fullscreen and context recovery |
 | [flowers/index.js](js/flowers/index.js) | Ordered registry of generator modules. The worker sends the UI only names, IDs and camera settings |
 | [generate-worker.js](js/generate-worker.js), [geometry.js](js/engine/geometry.js) | Seeded generation off the main thread and transfer of packed vertex arrays |
 | [math.js](js/engine/math.js), [petal.js](js/engine/petal.js), [botany.js](js/engine/botany.js) | Local coordinate frames, curved blades, surface sampling, tapered stems, leaves and fine strokes |
@@ -91,11 +116,21 @@ The worker samples each surface once per selection. Each grain stores its mature
 
 Each generator defines its own closed shape. Lily petals curl around their local axes and the spider lily extends its filaments late. Rose guard petals open around a spiral, lotus whorls separate around the pod and cherry blossoms open in staggered groups. Sunflower rays unfold from a green head over the developing disk. Wisteria opens down the racemes. The butterfly pea unrolls its standard before spreading its wings.
 
+The orchids share a [local coordinate frame and column](js/flowers/orchid.js). Each generator constructs its own petals, sepals, lip, foliage and closed poses. Moth orchids open along the arch. The Cattleya lip flares after the sepals separate. Dendrobium florets unfold progressively along each cane.
+
 ### Switching and performance
 
 The current plant stays visible while the worker builds the next one. During a transition, WebGL reads both point buffers in pairs using eight vertex attributes. Each endpoint has its own bloom, tint and density. The shader staggers the grains, adds a swirling displacement and interpolates their position and colour. Surplus points reuse partners and fade in or out. Lines, fibres and falling petals fade near the ends of the transition.
 
-Only the current and incoming scenes occupy GPU buffers. Rapid selections shorten the current transition and retain the latest request. Stale worker results are discarded before upload. The renderer deletes outgoing buffers, including optional pollen, on arrival. Context recovery regenerates the selected flower from its seed. The drawing buffer is capped at 2× pixel density and roughly six megapixels. Rendering stops in hidden tabs and when a paused pose settles.
+Flower Studio keeps the current and incoming scenes in GPU buffers. Rapid selections shorten the current transition and retain the latest request. Stale worker results are discarded before upload. The renderer deletes outgoing buffers, including optional pollen, on arrival. Context recovery regenerates the selected flower from its seed. The drawing buffer is capped at 2× pixel density and roughly six megapixels. Rendering stops in hidden tabs and when a paused pose settles.
+
+### Multi-flower rendering
+
+Garden Studio uses the same WebGL context, shader and generator registry. Its worker builds a separate, lighter representation once per active variety. It samples points in small groups with seeded offsets and packs them in four layers. The renderer can draw a shorter prefix in larger compositions while keeping coverage across the whole plant. Flower Studio retains its original full-resolution geometry.
+
+Each instance owns its name, transform, 4 × 4 model matrix, bloom progress, tint and animation phase. Copies share the species buffers. The shader applies local deformation before the model transform. All plants share the same camera and depth buffer. Opaque grains render first, followed by the fine translucent lines and fibres.
+
+A pointer press renders instance IDs into a temporary 15 × 15 pixel framebuffer with its own depth attachment. The closest visible sample identifies the plant. Dragging uses the inverse camera rotation at the selected depth. The renderer releases the picking attachments after the press. Removing the last instance of a variety frees its garden buffers. Clearing or leaving Garden Studio releases all garden buffers. Re-entering rebuilds the saved in-memory composition.
 
 ### Add another generator
 
@@ -111,8 +146,8 @@ For direct use, call `generateFlower(flower, seed)`, pass the resulting batches 
 
 ## Validate
 
-Open [WebGL checks and gallery](http://127.0.0.1:8000/tests/webgl.html) with the local server running. The page renders a fixed pose for every species and should report eight passes. Use **Review pose** to compare buds, half-open flowers, mature flowers and a studio preset. The checks cover deterministic finite geometry, original lily counts, nonempty frames, rotation, motion, tint, density, bloom, transitions in both directions, WebGL errors and buffer deletion.
+Open [WebGL checks and gallery](http://127.0.0.1:8000/tests/webgl.html) with the local server running. The page renders a fixed pose for every species and should report eleven flower passes and one garden pass. Use **Review pose** to compare buds, half-open flowers, mature flowers and a studio preset. The checks cover deterministic finite geometry, original lily counts, nonempty frames, rotation, motion, tint, density, bloom, transitions in both directions, WebGL errors and buffer deletion. The garden check renders two overlapping sunflowers from one scene and verifies that selection follows depth even when draw order reverses.
 
-To measure performance locally, record a browser performance trace while switching through all eight species. Compare steady frames with the middle of a transition at the same window size and display scale. Pause in mid-flight, resume and switch several times quickly to check that the latest selection settles correctly.
+To measure performance locally, record a browser performance trace while switching through all eleven flowers. Repeat with multiple garden instances at the same window size. Compare steady frames with the middle of a transition at the same window size and display scale. Pause in mid-flight, resume and switch several times quickly to check that the latest selection settles correctly.
 
 For visual review, compare the gallery against the linked photographs, then rotate each flower in Florarium. Check the petal profiles, the points where stems meet blooms and the silhouette at both extremes of rotation. Let the cherry blossom run for at least 18 seconds to see a complete fall cycle.

@@ -1,0 +1,347 @@
+import { gardenCamera, updateModel } from './engine/garden-pass.js';
+import { clamp } from './engine/math.js';
+import { swatches } from './selector.js';
+
+// Only the instances have transforms and editable properties. A single
+// uploaded scene belongs to all live instances of a given species.
+export function createGarden(canvas, catalog, renderer, requestDraw, resize, message) {
+  const find = id => document.getElementById(id);
+  const list = find('objects');
+  const picker = find('library');
+  const panel = find('garden-panel');
+  const tag = find('plant-tag');
+  const name = find('instance-name');
+  const instances = [];
+  const assets = new Map();
+  const fields = new Map();
+  let selected, worker, pending, camera, drag;
+  let active = false, initialized = false, serial = 0;
+  let yaw = 0, pitch = 0, zoom = 1, seconds = 0;
+  const editing = () => active && !document.body.classList.contains('cinematic');
+
+  function load() {
+    if (!active || !renderer || pending) return;
+    const next = instances.find(item => !item.scene);
+    canvas.setAttribute('aria-busy', Boolean(next));
+    canvas.setAttribute('aria-label', 'Garden with ' + instances.length + ' flowers');
+    if (!next) return;
+    if (!worker) {
+      worker = new Worker(new URL('./generate-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data: { id, geometry } }) => {
+        if (!geometry) return;
+        pending = null;
+        const owners = instances.filter(item => item.flower.id === id);
+        if (owners.length) {
+          const scene = renderer.upload(geometry);
+          assets.set(id, scene);
+          for (const item of owners) item.scene = scene;
+        }
+        requestDraw();
+        load();
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        worker = pending = null;
+        canvas.setAttribute('aria-busy', 'false');
+        message('Unable to load a garden flower. Reopen Garden Studio to retry.');
+      };
+    }
+    pending = next.flower.id;
+    worker.postMessage({ garden: pending });
+  }
+
+  function release() {
+    worker?.terminate();
+    worker = pending = null;
+    if (renderer) for (const scene of assets.values()) renderer.dispose(scene);
+    assets.clear();
+    for (const item of instances) item.scene = null;
+    camera = drag = null;
+  }
+
+  function refreshControls() {
+    if (!selected) return;
+    for (const [key, input] of fields) {
+      if (document.activeElement !== input || input.type === 'range') input.value = selected[key];
+      if (input.type === 'range') {
+        const fraction = (selected[key] - Number(input.min)) / (input.max - input.min);
+        input.style.setProperty('--value', fraction * 100 + '%');
+        input.labels[0].querySelector('output').textContent = Math.round(selected[key] * 100) + '%';
+      }
+    }
+    find('garden-colour').value = selected.colour ?? swatches[selected.flower.id];
+    find('native-colour').setAttribute('aria-pressed', !selected.colour);
+  }
+
+  function update() {
+    updateModel(selected);
+    refreshControls();
+    selected.row.style.setProperty('--color', selected.colour ?? swatches[selected.flower.id]);
+    requestDraw();
+  }
+
+  function reveal(item) {
+    if (panel.hidden || !item) return;
+    const row = item.row;
+    const top = row.offsetTop - list.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top;
+    if (top + row.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + row.offsetHeight - list.clientHeight;
+    }
+  }
+
+  function select(item) {
+    selected?.row.setAttribute('aria-pressed', false);
+    selected = item;
+    find('inspector').hidden = !selected;
+    if (selected) {
+      selected.row.setAttribute('aria-pressed', true);
+      reveal(selected);
+      name.value = selected.name;
+      find('instance-species').textContent = selected.flower.species;
+      tag.textContent = selected.name;
+      refreshControls();
+    }
+    requestDraw();
+  }
+
+  function sync() {
+    find('plant-count').textContent = instances.length;
+    find('clear-garden').hidden = !instances.length;
+    find('empty-garden').hidden = Boolean(instances.length);
+    instances.forEach((item, i) => { item.row.dataset.number = String(i + 1).padStart(2, '0'); });
+    for (const [id, scene] of assets) {
+      if (instances.some(item => item.scene === scene)) continue;
+      renderer.dispose(scene);
+      assets.delete(id);
+    }
+    load();
+    requestDraw();
+  }
+
+  // Fill gaps without moving or resizing the user's existing composition.
+  // New plants in a busy arrangement start smaller and nearer the camera.
+  function placement() {
+    const n = instances.length;
+    if (!n) return { x: 0, y: 0, z: 0, scale: 1 };
+    const scale = n < 3 ? 0.84 : n < 6 ? 0.57 : 0.42;
+    const z = n < 3 ? 0.35 : n < 6 ? 1.32 : 2.07;
+    let best = -Infinity, position;
+    for (const y of [0, -0.94, 0.86]) {
+      for (const x of [0, 1.45, -1.45, 2.53, -2.53, 0.78, -0.78, 2, -2]) {
+        const room = Math.min(...instances.map(item =>
+          Math.hypot(x - item.x, 1.45 * (y - item.y)) / (scale + item.scale)));
+        const score = room - 0.11 * Math.abs(x) - 0.26 * Math.abs(y);
+        if (score > best) {
+          position = { x, y, z, scale };
+          best = score;
+        }
+      }
+    }
+    return position;
+  }
+
+  function add(flower, values = placement()) {
+    const row = document.createElement('button');
+    const item = {
+      flower, scene: assets.get(flower.id), matrix: new Float32Array(16),
+      row, phase: (++serial * 1.78) % 8, name: flower.name,
+      rx: 0, ry: 0, rz: 0, bloom: 1, colour: null,
+      ...values,
+    };
+    const base = item.name;
+    for (let i = 2; instances.some(other => other.name === item.name); i++) item.name = base.slice(0, 42) + ' ' + i;
+    row.append(document.createElement('span'));
+    row.firstChild.textContent = item.name;
+    row.title = item.name + ' · ' + flower.species;
+    row.style.setProperty('--color', item.colour ?? swatches[flower.id]);
+    row.onclick = () => select(item);
+    list.append(row);
+    instances.push(item);
+    updateModel(item);
+    select(item);
+    sync();
+    return item;
+  }
+
+  function showPanel(open) {
+    panel.hidden = !open;
+    find('layers').setAttribute('aria-expanded', open);
+    document.body.classList.toggle('garden-open', active && open);
+    if (open) reveal(selected);
+    resize();
+  }
+  find('layers').onclick = () => showPanel(panel.hidden);
+  find('duplicate').onclick = () => {
+    const { flower, name, x, y, z, rx, ry, rz, scale, bloom, colour } = selected;
+    add(flower, { name, x: +(x + (x > 2.5 ? -0.7 : 0.7)).toFixed(2), y, z, rx, ry, rz, scale, bloom, colour });
+  };
+  find('remove').onclick = () => {
+    const i = instances.indexOf(selected);
+    selected.row.remove();
+    instances.splice(i, 1);
+    select(instances[i] ?? instances[i - 1]);
+    sync();
+  };
+  const confirm = find('confirm-clear');
+  find('clear-garden').onclick = () => {
+    confirm.returnValue = '';
+    confirm.showModal();
+  };
+  confirm.onclose = () => {
+    if (confirm.returnValue !== 'clear') return;
+    select(null);
+    list.replaceChildren();
+    instances.length = 0;
+    release();
+    sync();
+  };
+  find('add-flower').onclick = find('empty-garden').onclick = () => picker.showModal();
+  find('close-library').onclick = () => picker.close();
+  for (const flower of catalog) {
+    const button = document.createElement('button');
+    button.textContent = flower.name;
+    button.dataset.flower = flower.id;
+    button.style.setProperty('--color', swatches[flower.id]);
+    button.onclick = () => {
+      picker.close();
+      if (panel.hidden) showPanel(true);
+      add(flower);
+    };
+    find('library-items').append(button);
+  }
+
+  name.oninput = () => {
+    selected.name = name.value.trim() || selected.flower.name;
+    selected.row.firstChild.textContent = tag.textContent = selected.name;
+    selected.row.title = selected.name + ' · ' + selected.flower.species;
+  };
+  name.onblur = () => { if (selected) name.value = selected.name; };
+  name.onkeydown = event => { if (event.key === 'Enter') name.blur(); };
+  for (const rotation of [false, true]) {
+    const section = document.createElement('div');
+    section.className = 'fields';
+    for (const axis of ['x', 'y', 'z']) {
+      const key = (rotation ? 'r' : '') + axis;
+      const label = document.createElement('label');
+      label.textContent = axis.toUpperCase();
+      const input = document.createElement('input');
+      input.id = 'garden-' + key;
+      input.type = 'number';
+      input.setAttribute('aria-label', (rotation ? 'Rotation ' : 'Position ') + axis.toUpperCase());
+      input.step = rotation ? 1 : 0.05;
+      input.max = rotation ? 360 : 5;
+      input.min = -input.max;
+      label.append(input);
+      section.append(label);
+      fields.set(key, input);
+    }
+    find(rotation ? 'orientation' : 'position').append(section);
+  }
+  fields.set('scale', find('scale'));
+  fields.set('bloom', find('garden-bloom'));
+  for (const [key, input] of fields) {
+    input.oninput = () => {
+      if (!Number.isFinite(input.valueAsNumber)) return;
+      selected[key] = clamp(input.valueAsNumber, Number(input.min), Number(input.max));
+      update();
+    };
+    input.onblur = () => { if (selected) input.value = selected[key]; };
+    input.onkeydown = event => { if (event.key === 'Enter') input.blur(); };
+  }
+  find('garden-colour').oninput = event => {
+    selected.colour = event.target.value;
+    update();
+  };
+  find('native-colour').onclick = () => {
+    selected.colour = null;
+    update();
+  };
+
+  function setZoom(value) {
+    zoom = clamp(value, 0.4, 2.5);
+    find('reset-view').textContent = Math.round(zoom * 100) + '%';
+    requestDraw();
+  }
+  find('reset-view').onclick = () => {
+    yaw = pitch = 0;
+    setZoom(1);
+  };
+  find('zoom-in').onclick = () => setZoom(zoom * 1.15);
+  find('zoom-out').onclick = () => setZoom(zoom / 1.15);
+  canvas.addEventListener('wheel', event => {
+    if (!editing() || event.ctrlKey) return;
+    event.preventDefault();
+    setZoom(zoom * Math.exp(-0.001 * event.deltaY));
+  }, { passive: false });
+
+  canvas.addEventListener('pointerdown', event => {
+    if (!editing() || !camera || !event.isPrimary || event.button !== 0) return;
+    const bounds = canvas.getBoundingClientRect();
+    const item = renderer.pickGarden(instances, camera, seconds,
+      (event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height);
+    canvas.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, bounds, item, yaw, pitch, camera };
+    if (item) {
+      select(item);
+      drag.xyz = [item.x, item.y, item.z];
+      drag.depth = camera.project(...drag.xyz).depth;
+    }
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!editing() || drag?.id !== event.pointerId) return;
+    const dx = (event.clientX - drag.startX) / drag.bounds.width;
+    const dy = (event.clientY - drag.startY) / drag.bounds.height;
+    if (drag.item && selected === drag.item) {
+      const delta = drag.camera.drag(dx, dy, drag.depth);
+      [selected.x, selected.y, selected.z] = delta.map((v, i) => +clamp(drag.xyz[i] + v, -5, 5).toFixed(2));
+      update();
+    } else {
+      yaw = drag.yaw + 3.2 * dx;
+      pitch = clamp(drag.pitch + 2.1 * dy, -1.2, 1.2);
+      requestDraw();
+    }
+  });
+  canvas.addEventListener('lostpointercapture', () => { drag = null; });
+
+  function setActive(value) {
+    active = value;
+    find('garden').hidden = !active;
+    document.body.classList.toggle('gardening', active);
+    if (active) {
+      if (!initialized) {
+        initialized = true;
+        add(catalog.find(f => f.id === 'phalaenopsis'), { x: -1.88, y: 0.12, z: -0.32, scale: 1, rz: 13 });
+        add(catalog.find(f => f.id === 'dendrobium'), { x: 1.97, y: 0.08, z: -0.38, scale: 0.99, rz: -15 });
+        add(catalog.find(f => f.id === 'cattleya'), { x: 0.1, y: -0.45, z: 0.71, scale: 0.78 });
+      }
+      showPanel(!panel.hidden);
+      sync();
+    } else {
+      document.body.classList.remove('garden-open');
+      release();
+    }
+  }
+
+  function draw(dt, pan, tilt) {
+    seconds += dt;
+    camera = gardenCamera(canvas.width / canvas.height, yaw + pan, pitch + tilt, zoom);
+    renderer.drawGarden(instances, camera, seconds);
+    tag.hidden = !selected?.scene || !editing();
+    if (!tag.hidden) {
+      // Follow the local stem through rotations and scale changes.
+      const m = selected.matrix;
+      const p = camera.project(m[12] - 2.2 * m[4], m[13] - 2.2 * m[5], m[14] - 2.2 * m[6]);
+      tag.hidden = p.x < 0.05 || p.x > 0.95 || p.y < 0 || p.y > 0.96;
+      tag.style.left = (p.x * canvas.clientWidth + canvas.offsetLeft) + 'px';
+      tag.style.top = (p.y * canvas.clientHeight + canvas.offsetTop + 9) + 'px';
+    }
+    return assets.size > 0;
+  }
+
+  return {
+    draw, setActive,
+    lost() { renderer = null; release(); },
+    restore(next) { renderer = next; if (active) load(); },
+  };
+}
