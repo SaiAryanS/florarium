@@ -17,7 +17,7 @@ const coral = [1, 0.46, 0.34];
 const gold = [1, 0.78, 0.27];
 const shade = (color, light) => color.map(channel => clamp(channel * light));
 
-function generate({ point, line, fiber, petals, emerge, endPart, rand, rnd }) {
+function generate({ point, line, fiber, petals, emerge, endPart, rand, rnd, pollen }) {
   // A leafless scape divides into short stalks at a common point (the umbel).
   const hub = [0.03, -0.52, -0.06];
   const blooms = [
@@ -94,6 +94,7 @@ function generate({ point, line, fiber, petals, emerge, endPart, rand, rnd }) {
 
   // A pair of pollen-bearing lobes, transverse to the end of the filament.
   function anther(tip, tangent, style) {
+    if (!style) pollen(tip);
     const angle = rnd(-1.2, 1.2);
     const across = norm(cross(tangent, [Math.sin(angle), 0, Math.cos(angle)]));
     const side = cross(tangent, across);

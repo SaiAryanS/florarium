@@ -15,6 +15,7 @@ export function orchidFrame(center, axis, radius, roll) {
     oval(g, at(0, 0.048, 0.19), axis, 0.083 * w, 0.175 * w, [0.96, 0.62, 0.69], 690);
     oval(g, at(0, 0.064, 0.34), axis, 0.084 * w, 0.073 * w, [1, 0.94, 0.84], 580);
     for (const sign of [-1, 1]) {
+      g.pollen(at(sign * 0.034, -0.008, 0.38));
       oval(g, at(sign * 0.034, -0.008, 0.38), axis, 0.024 * w, 0.033 * w, [1, 0.7, 0.07], 130);
     }
   }

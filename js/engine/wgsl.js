@@ -1,4 +1,4 @@
-// The input is the worker's packed 14- or 18-float stream. Storage reads
+// The input is the worker's packed 15- or 19-float stream. Storage reads
 // avoid the padding a WGSL struct containing several vec3 fields would add.
 export const shader = /* wgsl */ `
 struct Draw {
@@ -18,6 +18,9 @@ struct Plant {
   tint: vec4f,
   state: vec4f,      // bloom, density, clock, grain diameter
   pick: vec4f,
+  bend: vec4f,
+  ripple: vec4f,
+  weather: vec4f,
 }
 struct Pose { clip: vec4f, ink: vec4f, diameter: f32 }
 struct Mark { centre: vec4f, colour: vec4f }
@@ -67,13 +70,14 @@ fn pose(index: u32, copy: u32) -> Pose {
   let pos = vec3f(a[i], a[i+1], a[i+2]);
   let colour = vec3f(a[i+3], a[i+4], a[i+5]);
   var s = a[i+6];
+  let rank = a[i+14];
   let bud = vec4f(a[i+7], a[i+8], a[i+9], a[i+10]);
   let arc = vec3f(a[i+11], a[i+12], a[i+13]);
   var link = vec3f(0);
   var tip = 0.0;
-  if d.counts.x == 18u {
-    link = vec3f(a[i+14], a[i+15], a[i+16]);
-    tip = a[i+17];
+  if d.counts.x == 19u {
+    link = vec3f(a[i+15], a[i+16], a[i+17]);
+    tip = a[i+18];
   }
   var p = unfold(pos, bud, arc, bloom);
   var ink = pigment(colour, bud.x, plant.tint, bloom);
@@ -81,8 +85,9 @@ fn pose(index: u32, copy: u32) -> Pose {
   if bloom < 1.0 && abs(bud.x) == 2.0 && tip >= 0.0 { opacity *= smoothstep(0.9, 1.0, bloom); }
   var size = plant.state.w;
   var visibility = step(fract(s * 239.27), plant.state.y);
+  if rank > 0.0 && rank <= plant.weather.y { visibility = 0.0; }
   if progress > 0.0 {
-    let j = (index % d.counts.w) * 14u;
+    let j = (index % d.counts.w) * 15u;
     let other = vec3f(b[j], b[j+1], b[j+2]);
     let rgb = vec3f(b[j+3], b[j+4], b[j+5]);
     let seed = b[j+6];
@@ -126,6 +131,7 @@ fn pose(index: u32, copy: u32) -> Pose {
     p += link + vec3f(0.22 * sin(age * 2.2) + age * 0.09, -age * 0.66 + 0.06 * sin(age * 3.7), 0.16 * sin(age * 2.9));
     tip = 0.0;
   }
+  let rest = p;
   if d.motion.x > 0.0 {
     let angle = 0.97 * time + 0.85 * p.x + p.z;
     p += max(0.0, 1.44 - p.y) * d.motion.x * vec3f(sin(angle), 0, 0.52 * cos(angle));
@@ -145,6 +151,14 @@ fn pose(index: u32, copy: u32) -> Pose {
   }
   if bloom < 0.86 && bud.x > 0.0 && progress == 0.0 && dot(link,link) > 0.0 {
     opacity *= smoothstep(0.0, 0.86, bloom);
+  }
+  if plant.weather.z > 0.0 {
+    let reach = clamp((rest.y - plant.bend.w) * plant.weather.w, 0.0, 1.0);
+    let leaf = select(select(1.0, 0.65, bud.x < 0.0), 0.42, bud.x == 0.0);
+    let wave = sin(plant.weather.x * 5.2 + p.x * 5.0 + p.z * 3.0 + p.y * 1.7);
+    let ripple = plant.ripple.xyz * reach + plant.ripple.w * leaf * vec3f(0.3 * wave, wave, cos(4.0*p.y + 3.7*plant.weather.x + p.z));
+    p = mix(rest, p, smoothstep(0.0, 0.14, reach));
+    p += plant.weather.z * reach * reach * (plant.bend.xyz + ripple);
   }
   if d.offsets.z != 0u { p = 0.5 * (plant.model * vec4f(p, 1)).xyz; }
   let q = d.rotation * p;

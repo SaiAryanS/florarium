@@ -17,7 +17,7 @@ export const lily = {
   generate,
 };
 
-function generate({ rand, rnd, point, line, fiber, petals, emerge, endPart, lateThreads }) {
+function generate({ rand, rnd, point, line, fiber, petals, emerge, endPart, lateThreads, pollen }) {
   // Keep sampling in the original order so this seed reproduces lily.html.
   const surfSamples = [];
 
@@ -124,6 +124,7 @@ function generate({ rand, rnd, point, line, fiber, petals, emerge, endPart, late
         point(fr.pt([p[0] + rnd(-j, j), p[1] + rnd(-j, j), p[2] + rnd(-j, j)]), c.map(x => Math.min(1, x * sh)));
       }
       const tip = at(1), t0 = at(0.96), ax = norm(sub(tip, t0));
+      if (!pist) pollen(fr.pt(tip));
       const side = norm(cross(ax, [ca, sa, 0.3]));
       const along = pist ? ax : side, across = pist ? side : ax;
       const o2 = cross(along, across), hl = (pist ? 0.02 : 0.075) * L;

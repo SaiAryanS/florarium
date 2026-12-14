@@ -60,6 +60,7 @@ function bloom(g, origin, direction, length, roll) {
     stroke(g, t => wing(t, 1), violet, 28);
   }
   g.emerge(origin, 0.38 + delay);
+  g.pollen(local(0, 0.15, 0.38));
   surface(g, Math.round(3600 * length), (u, v) =>
     local(0.084 * v * Math.sin(Math.PI * u) ** 0.59, 0.38 * u - 0.09 * v * v, 0.19 + u * 0.48 - v * v * 0.075),
   u => mix3(cream, violet, smooth(0.22, 0.88, u)));

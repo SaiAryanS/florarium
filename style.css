@@ -228,20 +228,20 @@ h2 { margin: 0; font: normal 22px/1 Georgia, serif; letter-spacing: -0.03em; }
 #studio input:focus-visible, .custom:focus-within { outline: 2px solid var(--mint); outline-offset: 3px; }
 #studio label { flex-wrap: wrap; }
 #studio label span { color: var(--mint); font-variant-numeric: tabular-nums; font-size: 12px; }
-:is(#studio, #inspector) input[type=range] {
+:is(#studio, #inspector, #physics) input[type=range] {
   width: 100%;
   height: 24px;
   appearance: none;
   background: linear-gradient(to right, var(--mint) var(--value), #394640 var(--value)) left center / 100% 3px no-repeat;
 }
-:is(#studio, #inspector) input[type=range]::-webkit-slider-thumb {
+:is(#studio, #inspector, #physics) input[type=range]::-webkit-slider-thumb {
   appearance: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;
   background: var(--mint);
 }
-:is(#studio, #inspector) input[type=range]::-moz-range-thumb {
+:is(#studio, #inspector, #physics) input[type=range]::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border: 0;

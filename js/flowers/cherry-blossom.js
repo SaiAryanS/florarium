@@ -39,6 +39,7 @@ function blossom(g, center, axis, length) {
     const a = i * TAU / 23 + phase, r = g.rnd(0.13, 0.38) * length, h = g.rnd(0.32, 0.55) * length;
     const at = t => fr.pt(polar(a, r * t ** 1.6, h * t));
     stroke(g, at, [1, 0.92, 0.71], 6);
+    g.pollen(at(1));
     oval(g, at(1), axis, 0.006, 0.01, [1, 0.7, 0.19], 20);
   }
   g.endPart();

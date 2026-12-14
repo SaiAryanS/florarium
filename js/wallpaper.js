@@ -91,6 +91,7 @@ export function openWallpaper(source, done) {
           }
         }
       }
+      scene.advance(dt);
     }
     try {
       painting = paint(exact);

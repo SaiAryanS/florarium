@@ -2,6 +2,8 @@
 
 Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Open **Wallpaper Studio** to export either workspace, or browse all eleven interactive models in the **Botanical Encyclopedia**. Switch workspaces at the top of the page. Choose the **Florarium** wordmark to change renderers, see performance counters or share a composition. Garden edits and the engine preference persist locally when browser storage is available.
 
+Phase 3.2 adds optional environmental physics in both editors. Start with **Physics → Environment → Spring Breeze** to see the flowers flex, release pollen and drop individual petals. WebGL is still the default renderer. Select WebGPU under the Florarium wordmark to use native compute.
+
 ## Run locally
 
 Serve the project directory with a static file server. With Node.js installed you can use this development-only command.
@@ -34,6 +36,9 @@ Use HTTPS or a loopback origin for WebGPU. The browser, OS and graphics driver m
 - **Save JSON** downloads the composition. **Open JSON** validates and restores it. The renderer preference stays local. Links and JSON represent an editable flower or garden, with animation clocks restarting on a fresh visit. For a frozen frame, use Wallpaper Studio.
 - Version 3 records use `mode`, `version` and either a flower `id` and `settings` or a garden `items` array with per-instance transforms, tint, bloom, phase and name. The importer accepts unversioned and version 2 records, including the v2 flower settings, nested flower IDs and garden snapshot matrices. The v2 checkout contained no published serialization or link format, so unknown legacy URL encodings remain unverified.
 - The garden is saved under `florarium.garden`. Opening a shared garden link leaves the local copy intact until the first edit. Use JSON for a durable backup. Flower settings, undo history and wallpaper adjustments remain session-local.
+
+- Each workspace saves an independent physics configuration under `florarium.physics.flower` or `florarium.physics.garden`. The `physics` field in links and JSON includes the validated controls and an unsigned random seed. Earlier v2 and v3.1 compositions without this field open with advanced physics off. Shared links leave saved physics preferences untouched until edited.
+- A seed reproduces the sequence of random choices given the same simulation steps, plant order, quality and inputs. Frame timing, interaction, backend budgets and bloom history can change the outcome. Particle arrays, spring displacement, camera gestures in progress and missing petals are transient. Export a wallpaper to keep an exact frame.
 
 ## Controls
 
@@ -97,6 +102,36 @@ The first visit opens an editable arrangement of the three orchids. Choose **Cle
 | Undo and redo | Use the buttons or Ctrl/⌘ Z and Ctrl/⌘ Shift Z outside text fields. Up to 64 edits are kept during the session. |
 | Clear | Choose **Clear garden** and confirm. Cancel or Escape preserves every plant. |
 
+### Physics in both studios
+
+Open the sliders in Flower Studio or the layers panel in Garden Studio, then expand **Physics**. Enable **Advanced physics** or pick an environment. Each preset remains editable. Pause freezes the simulation as well as the plant. Reduced-motion preferences start the app paused. The original wind, pollen and cherry petal effects return when advanced physics is off. While it is on, the physics controls replace those effects for the whole workspace.
+
+| Environment | Starting conditions |
+| --- | --- |
+| Still Garden | Almost still air, gentle pollen drift and no petal release |
+| Spring Breeze | Soft directional airflow, occasional gusts and light shedding |
+| Wildflower Meadow | Variable crosswinds and plentiful pollen from open flowers |
+| Petal Storm | Strong gusts, turbulence, faster flutter and frequent release |
+| Weightless Dream | Very low gravity and a slow swirling drift |
+| Midnight Drift | Slow, quiet air with luminous pollen |
+
+- **Air & movement** adjusts simulation speed separately from bloom and camera playback. Set wind strength, direction (0° toward +X, 90° toward +Z), turbulence, gust intensity, frequency and flexibility. Strength and direction ease toward the new values.
+- **Pollen** sets a base rate in grains per simulated second. Density scales emission and reduces the available pollen budget below 100%. **Falling petals** sets the rate, maximum live petals, gravity, air resistance and flutter. Rates grow with the square root of the number of eligible flowers, subject to the quality limits. Air resistance also affects pollen.
+- **Decorative** releases smaller copies of sampled blades. **Natural** removes each released surface, including its veins and hairs, in a seeded order. Roses release the outer layers first. Near-full bloom is required. Returning below half bloom restores the plant. Changing shedding mode starts a fresh simulation.
+- **Pointer forces** offers Repel, Attract, Vortex and Wind Brush. Press and drag on the canvas with a mouse, pen or finger. Adjust strength and radius in world units. The active tool takes over scene drags. Choose Off, tap the tool name marked × or press Escape to resume selection and orbit. The object list and editor remain usable.
+- **Clear particles** empties both pools, restores any shed petals and restarts the springs and emission sequence. Pause first to keep the scene empty. **Reset physics** restores the default controls and disables the simulation.
+
+**Particle quality** sets separate limits on live pollen and detached petals. The petal slider can impose a smaller limit. Each petal is a surface made of many coloured grains.
+
+| Quality | WebGPU pollen / petals | WebGL pollen / petals |
+| --- | --- | --- |
+| Low | 384 / 14 | 144 / 8 |
+| Medium | 1,050 / 32 | 320 / 16 |
+| High | 2,400 / 60 | 620 / 24 |
+| Ultra | 6,000 / 96 | 1,100 / 36 |
+
+Auto starts at Medium. Sustained slow frames lower the budget. Several seconds of faster frames with a busy pool allow it to recover. A cooldown limits changes. Device capabilities, viewport pixels and plant count limit the highest automatic tier. The Performance panel shows the resolved tier, active counts, effective budget, fixed timestep, cumulative simulation dispatches and simulation allocations separately from the flower buffers. FPS and frame interval measure animation callbacks. No GPU time is inferred.
+
 ### Wallpaper Studio
 
 Open **Wallpaper** (the landscape icon) from either workspace. The preview starts frozen at the current flower or garden pose. It keeps the original colours, bloom progress, camera angle and animation time, including a paused particle transition. The subject is framed for the new aspect ratio. Edits here and playback in this view are local to the wallpaper.
@@ -108,6 +143,7 @@ Open **Wallpaper** (the landscape icon) from either workspace. The preview start
 | Pan | Choose Pan or hold Shift while dragging or using the arrow keys. |
 | Zoom | Scroll over the image or use the Zoom slider. Reset view returns to the incoming camera. |
 | Adjust appearance | Change density, brightness and background. Bloom adds light around highlights, Glow adds a wider halo and Vignette darkens edges. |
+| Simulated particles | Wallpaper opens with a private copy of the current particle positions, colours, ages, spring pose and shed petals. Playback advances this copy. Camera adjustments and export keep the simulation fixed. Closing returns to the original scene. |
 | Pick a frame | Choose Play and then Freeze. Export also captures a moving preview at its current pose. |
 | Check placement | Device frame and Safe area are approximate visual guides. Preview hides the interface and guides. Tap the image or press Escape to return. |
 | Download | Select PNG, JPEG or WebP where available. JPEG and WebP have adjustable quality. Transparency selects PNG. |
@@ -160,6 +196,9 @@ The original [lily.html](lily.html) and [preview](preview.png) remain available 
 | [math.js](js/engine/math.js), [petal.js](js/engine/petal.js), [botany.js](js/engine/botany.js) | Local coordinate frames, curved blades, surface sampling, tapered stems, leaves and fine strokes |
 | [backend.js](js/engine/backend.js), [frame.js](js/engine/frame.js) | Backend choice, canvas migration, shared projection, density rules, pollen and material parameters |
 | [webgpu.js](js/engine/webgpu.js), [wgsl.js](js/engine/wgsl.js) | Native WebGPU device, compute projection, instanced grains and lines, picking and readback |
+| [simulation.js](js/physics/simulation.js), [field.js](js/physics/field.js) | Fixed steps, emitter scheduling, plant springs, world-space wind, camera rays and quality adaptation |
+| [gpu.js](js/physics/gpu.js), [cpu.js](js/physics/cpu.js) | WGSL simulation and instanced rendering, reduced-budget CPU integration and WebGL point rendering |
+| [panel.js](js/physics/panel.js), [settings.js](js/physics/settings.js) | Shared physics controls, presets, interaction modes, persistence and validation |
 | [diagnostics.js](js/diagnostics.js), [living.css](living.css) | Engine settings, frame counters and sharing controls |
 | [compositions.js](js/compositions.js) | Versioned composition data, bouquet presets, share links and JSON transfer |
 | [renderer.js](js/engine/renderer.js), [shaders.js](js/engine/shaders.js) | WebGL buffer ownership, projection, depth, blending, motion and shimmer |
@@ -170,13 +209,23 @@ Each generator defines its own flower surfaces and layout. The shared sampler di
 
 The live engine exposes upload, draw, garden draw, pick, resize and disposal operations. Its registry retains generator requests for each live scene. During a change of backend those requests rebuild the deterministic buffers on a fresh canvas. Stable scene identities keep references from the active animation, garden copies and incoming morph intact. Old buffers, contexts and devices are released after the swap. If a device is lost, the app rebuilds the main studio in WebGL. An open preview closes on that recovery path.
 
-Both backends consume the worker’s original 14-float grain and 18-float animated streams. WebGPU stores those streams directly. A compute dispatch evaluates each grain’s deformation once, using a second dispatch dimension for copies. It writes projected centres, sizes and colours into a reusable storage buffer that doubles as an instanced vertex buffer. Four vertices per grain form a camera-facing strip. Four-sample antialiasing softens edges. Strokes remain line lists. Separate passes preserve depth writes for opaque grains and alpha blending for fine details and pollen.
+Both backends consume the worker’s 15-float grain and 19-float animated streams. WebGPU stores those streams directly. A compute dispatch evaluates each grain’s deformation once, using a second dispatch dimension for copies. It writes projected centres, sizes and colours into a reusable storage buffer that doubles as an instanced vertex buffer. Four vertices per grain form a camera-facing strip. Four-sample antialiasing softens edges. Strokes remain line lists. Separate passes preserve depth writes for opaque grains and alpha blending for fine details and pollen.
 
-WebGPU batches copies by species and uploads small per-draw uniforms and per-instance storage records. A 15 × 15 ID pass supports depth-aware picking. The pointer handler retains a pending drag while the GPU returns the hit. The compute pass performs current animation and projection only.
+WebGPU batches copies by species and uploads small per-draw uniforms and per-instance storage records. A 15 × 15 ID pass supports depth-aware picking. The pointer handler retains a pending drag while the GPU returns the hit. The picker includes the current bend and shedding mask. Airborne particles never intercept selection.
+
+### Simulation and compute
+
+The worker records pollen sites at anthers, disk florets, orchid columns and flower throats. Where the model has no exposed stamens, a site follows the bloom centre or inner petals. Each petal gets a separate shedding rank and a deterministic sample of its original XYZ and RGB grains. Samples follow the same bloom, colour and instance transforms as the source. Sampling uses a separate random sequence so the reference geometry is unchanged.
+
+A fixed 1/60-second clock runs at most six substeps per frame. Excess time is discarded after a stall. A shared field combines directional wind, height variation, travelling shear waves, local gusts and cursor forces. Per-instance spring and damper pairs run in JavaScript and feed the GLSL and WGSL deformation paths. Anchored stems bend progressively toward the head. The second spring trails the first. Each species has its own root, compliance, damping, flutter and petal mass. Wisteria hangs from above. Emission pauses during morphs while existing particles continue in world space.
+
+The CPU schedules seeded births and recycles slots by lifetime. WebGPU keeps position, age, velocity, lifetime, tint, opacity, mass, drag, seed, diameter, rotation, spin, type and birth delay in 80-byte storage records. A compact active list excludes expired slots. The **simulate** compute pipeline initializes newborns and integrates gravity, buoyancy, flutter, wind and pointer forces in groups of 128. Implicit drag and a velocity bound keep the steps stable. The queue orders this work before projection and an instanced, depth-tested translucent draw. The renderer consumes the same particle storage directly. Diagnostics use the lifetime schedule without reading positions back.
+
+WebGL uses the same schedule with smaller budgets. JavaScript integrates the particles in typed arrays and projects the assembled grains through one dynamic WebGL point draw. Both paths increase the sample count for full-size natural petals. Changing renderers retains settings and composition, clears the transient simulation and releases the old buffers. Hidden tabs stop stepping. Wallpaper playback clones the schedule and uses device-to-device copies on WebGPU or typed-array copies on WebGL. Export tiles share one frozen pose and projection.
 
 ### Bloom and shading
 
-The worker samples each surface once per selection. Each grain stores its mature position, colour, shimmer phase, part identifier with timing offset, closed position and a three-component correction for its curved path. These 14 floats fit in four vertex attributes. Fibres and falling petals use four additional floats for motion. The shader evaluates unfolding before the common wind, shimmer and camera transforms. Slider edits use uniforms and leave the geometry buffers in place.
+The worker samples each surface once per selection. Each grain stores its mature position, colour, shimmer phase, part identifier with timing offset, closed position and a three-component correction for its curved path. The shedding rank occupies the fourth component of the arc attribute. These 15 floats fit in four vertex attributes. Fibres and falling petals use four additional floats for motion. The shader evaluates unfolding before the common wind, shimmer and camera transforms. Slider edits use uniforms and leave the geometry buffers in place.
 
 Each generator defines its own closed shape. Lily petals curl around their local axes and the spider lily extends its filaments late. Rose guard petals open around a spiral, lotus whorls separate around the pod and cherry blossoms open in staggered groups. Sunflower rays unfold from a green head over the developing disk. Wisteria opens down the racemes. The butterfly pea unrolls its standard before spreading its wings.
 
@@ -218,6 +267,8 @@ Call `g.petals(center, delay, closed)` before sampling a petal. The `closed(u, v
 For direct use, call `generateFlower(flower, seed)`, pass the resulting batches to `renderer.upload()`, then call `renderer.draw(scene, flower.view, seconds, pointerX, pointerY)`. Pointer coordinates range from −1 to 1. Optional trailing arguments are the studio settings object, orbit angle in radians and a transition object containing the target `scene`, `view`, `settings` and normalized `progress`. Call `renderer.dispose(scene)` when replacing or discarding the plant.
 
 ## Benchmarks and validation
+
+Open [Physics checks and benchmark](http://127.0.0.1:8000/tests/physics.html) and choose **Start checks**. Keep the tab visible. Inspect the rendered gallery for both backends. The suite exercises all eleven species, natural shedding, rebloom, six presets, cursor forces, synthetic adaptive-quality intervals and 7,200 fixed steps. Only the test copies GPU storage back to check finite values and the speed bound. It times 100 frames after 20 warm-ups for each of seven workloads at 1280 × 720, then measures three warm 4K garden PNG exports and checks that playback leaves the live pool intact. Use [the extended run](http://127.0.0.1:8000/tests/physics.html?soak) for 108,000 steps, equivalent to 30 minutes of simulated time. A browser without WebGPU can run the WebGL portion. See [the physics measurements](BENCHMARKS.md#phase-32-environmental-physics).
 
 Open [Renderer benchmark](http://127.0.0.1:8000/tests/benchmark.html), keep the tab visible and choose **Run comparison**. Close other intensive graphics workloads, use the same power and display settings and repeat the run. The harness uses fixed camera and animation samples at 1280 × 720, warms each case for 20 frames, times 100 frames and waits for outstanding GPU work. It tests 70% and 100% density, wind with bloom and pollen, repeated and mixed gardens of five, ten and twenty plants, then measures three warm 4K PNG exports per backend. See [the measured results and limitations](BENCHMARKS.md).
 

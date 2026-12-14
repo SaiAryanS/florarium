@@ -29,7 +29,9 @@ function gardenPoints(points) {
 self.onmessage = ({ data }) => {
   const id = data.garden ?? data;
   const flower = flowers.find(entry => entry.id === id);
-  const geometry = generateFlower(flower);
+  const organs = {};
+  const geometry = generateFlower(flower, flower.seed, organs);
   if (data.garden) geometry.points = gardenPoints(geometry.points);
-  self.postMessage({ id, geometry }, Object.values(geometry).map(batch => batch.buffer));
+  const transfers = [...Object.values(geometry), ...organs.petals].map(batch => batch.buffer);
+  self.postMessage({ id, geometry: { ...geometry, organs } }, transfers);
 };

@@ -5,7 +5,7 @@ import { swatches } from './selector.js';
 
 // Only the instances have transforms and editable properties. A single
 // uploaded scene belongs to all live instances of a given species.
-export function createGarden(canvas, catalog, renderer, requestDraw, resize, message) {
+export function createGarden(canvas, catalog, renderer, requestDraw, resize, message, physics) {
   const find = id => document.getElementById(id);
   const list = find('objects');
   const picker = find('library');
@@ -431,6 +431,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   function draw(dt, pan, tilt) {
     seconds += dt;
     camera = gardenCamera(canvas.width / canvas.height, yaw + pan, pitch + tilt, zoom);
+    physics.update(dt, instances, seconds, canvas.width*canvas.height);
     renderer.drawGarden(instances, camera, seconds);
     tag.hidden = !selected?.scene || !editing();
     if (!tag.hidden) {

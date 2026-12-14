@@ -1,4 +1,5 @@
 import { createEngine, preference } from './engine/backend.js';
+import { physicsPanel } from './physics/panel.js';
 import { sharing } from './compositions.js';
 import { setupDiagnostics } from './diagnostics.js';
 import { setupSelector } from './selector.js';
@@ -23,7 +24,7 @@ let diagnostics, renderer, worker, scene, visible, selected, selector;
 let cinematic = false, restoreStudio = false, cycleTime = 0, cameraTime = 0, cameraWeight = 0;
 let generating = false, garden, inGarden = false, restorePanel = false;
 let importedOrbit;
-let settings, studio, transition, orbit = 0;
+let settings, studio, physics, transition, orbit = 0;
 let paused = reduced.matches, time = 0, last = 0, pending = 0;
 
 function message(text = '') {
@@ -82,6 +83,7 @@ function draw(now) {
   pointer.y += (pointer.ty - pointer.y) * ease;
   const yaw = transition ? Math.atan2(Math.sin(orbit), Math.cos(orbit)) * (1 - smooth(0, 1, transition.progress)) : orbit;
   cameraYaw = yaw + pan;
+  physics.update(paused ? 0 : dt, [{ scene, flower:visible, ...settings }], time, canvas.width*canvas.height, transition?.progress);
   renderer.draw(scene, visible.view, time, pointer.x, pointer.y + tilt, settings, yaw + pan, transition);
   const moving = Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.0001;
   if (!paused || moving) requestDraw();
@@ -133,6 +135,7 @@ function switchMode(toGarden) {
     restorePanel = studio.active;
     if (restorePanel) studio.open(false);
   }
+  physics.switchTo(inGarden);
   garden.setActive(inGarden);
   if (!inGarden) {
     if (restorePanel) studio.open(true);
@@ -161,6 +164,7 @@ function openView(open, catalog) {
   };
   source.paused = paused;
   source.gpu = renderer.active.gpu;
+  if (open === openWallpaper && renderer.active.simulation.enabled) source.simulation = renderer.active.simulation;
   viewing = true;
   stopDrawing();
   function resume() {
@@ -179,18 +183,19 @@ function start() {
   worker = new Worker(new URL('./generate-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data: { catalog, id, geometry } }) => {
     if (catalog) {
-      selector = setupSelector(catalog, select, () => !inGarden && !viewing && document.getElementById('settings').hidden);
-      garden = createGarden(canvas, catalog, renderer, requestDraw, resize, diagnostics.notice);
+      selector = setupSelector(catalog, select, () => !inGarden && !viewing && document.getElementById('settings').hidden && !document.activeElement.closest('#physics select'));
+      garden = createGarden(canvas, catalog, renderer, requestDraw, resize, diagnostics.notice, physics);
       encyclopedia.onclick = () => openView(openBook, catalog);
       wallpaper.onclick = () => openView(openWallpaper, catalog);
       document.querySelector('#garden-mode').disabled = false;
-      sharing(catalog, () => inGarden ? garden.serialize() : {
+      sharing(catalog, () => ({ physics:physics.config, ...(inGarden ? garden.serialize() : {
         version: 3, mode: 'flower', id: selected.id, settings: selected.settings,
         orbit, x: pointer.x, y: pointer.y,
-      }, (state, fromLink) => {
+      }) }), (state, fromLink) => {
         diagnostics.show(false);
         if (cinematic) setCinema(false);
         switchMode(state.mode === 'garden');
+        physics.restore(state.physics,!fromLink);
         if (inGarden) garden.restore(state, true, !fromLink);
         else {
           selector.choose(state.id);
@@ -279,6 +284,7 @@ function watchPixelRatio() {
 
 function attachCanvas(element) {
   canvas = element;
+  physics.attach(element);
   garden?.attach(element);
   if (viewing) document.querySelector('#book[open], #paper[open]')?.close();
   element.addEventListener('webglcontextlost', event => {
@@ -320,6 +326,7 @@ async function init() {
   document.querySelector('#garden-mode').onclick = () => switchMode(true);
   diagnostics = setupDiagnostics(() => renderer?.active, choice => renderer.use(choice));
   renderer = createEngine(canvas, attachCanvas, diagnostics.report);
+  physics = physicsPanel(() => renderer?.active, requestDraw, diagnostics.notice);
   const original = canvas;
   await renderer.use(preference());
   if (canvas === original) attachCanvas(canvas);
@@ -343,10 +350,13 @@ async function init() {
     if (event.target.closest('#settings, #preferences')) return;
     if (viewing || event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
     if (event.target.closest('dialog[open]') || event.target.matches('#garden input')) return;
+    if (event.target.closest('#physics select') && event.key !== 'Escape') return;
     if (event.key.toLowerCase() === 'c' || (cinematic && event.key === 'Escape')) {
       setCinema(!cinematic);
       return;
     }
+    if (event.key === 'Escape' && physics.escape()) return;
+    if (event.target.closest('#physics, #end-force')) return;
     if (event.key === 'Escape' && studio.active) return studio.open(false);
     if (!inGarden && !cinematic && event.key.toLowerCase() === 's' && !document.querySelector('#tune').disabled) {
       studio.open(!studio.active);

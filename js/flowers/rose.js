@@ -52,6 +52,7 @@ export const rose = {
           - roll * 0.5 * curl ** 3 + u * (0.078 * Math.sin(5 * v + a) + 0.021 * Math.sin(12 * v - a));
         return fr.pt(polar(az, radial, z));
       };
+      if (i < 6) g.pollen(at(0.92, 0));
       // Allocate more grains to the broad, visible lip than the hidden base.
       const unfold = t => t * (1.48 - 0.48 * t);
       g.petals(base, 0.1 + 0.19 * (1 - layer), (t, v) => {

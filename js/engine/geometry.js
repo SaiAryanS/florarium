@@ -1,8 +1,8 @@
 import { mix3, randomSource } from './math.js';
 
-// Mature XYZ, RGB + phase, part + closed XYZ, and a three-axis arc.
+// Mature XYZ, RGB + phase, part + closed XYZ, arc XYZ + shedding rank.
 // The same four attributes can be bound twice even on 8-slot WebGL 1.
-export const STRIDE = 14;
+export const STRIDE = 15;
 export const FIBER_STRIDE = STRIDE + 4;
 
 class Vertices {
@@ -56,15 +56,22 @@ class Vertices {
 }
 
 // Generators only emit primitives. They need neither WebGL nor a DOM.
-export function generateFlower(flower, seed = flower.seed) {
+export function generateFlower(flower, seed = flower.seed, organs) {
   const { rand, rnd } = randomSource(seed);
   const points = new Vertices(STRIDE, flower.pointCapacity ?? 16384);
   const lines = new Vertices(STRIDE, 4096);
+  const blades = [], sites = [];
+  let blade;
+  const cursor = () => [points.used, lines.used, fibers?.used ?? 0];
   let fibers, falling, tag = 0, pivot, fold, initial;
   // The shader reads 0 for static tissue, ±1 for petals/emerging organs,
   // ±2 for late tinted/neutral details, 3 for coloured buds and 4 for
   // green immature rays. Fractions delay individual whorls and florets.
   function part(value = 0, center, closed, scale = 0) {
+    if (blade) {
+      blade.end = cursor();
+      blade = null;
+    }
     tag = value;
     pivot = center;
     fold = closed;
@@ -82,8 +89,15 @@ export function generateFlower(flower, seed = flower.seed) {
   }
   flower.generate({
     rand, rnd,
+    pollen(position) {
+      if (organs) sites.push({ position, origin: tag < 0 ? pivot : position, delay: tag < 0 ? -tag - 1 : 0 });
+    },
     petals(center, delay, closed, { green = false } = {}) {
       part((green ? 4 : 1) + delay, center, closed);
+      if (organs) {
+        blade = { start: cursor() };
+        blades.push(blade);
+      }
     },
     emerge(center, delay, fraction = 0, closed) {
       part(-1 - delay, center, closed, fraction);
@@ -110,11 +124,40 @@ export function generateFlower(flower, seed = flower.seed) {
       falling.push(local, color, rand(), 2, null, null, anchor, -1 - clock);
     },
   });
+  part();
   const batches = {
     points: points.finish(),
     lines: lines.finish(),
     fibers: fibers?.finish() ?? new Float32Array(0),
   };
   if (falling) batches.falling = falling.finish();
+  if (organs) {
+    // A second stream of random numbers never changes the original model.
+    const { rand } = randomSource(seed ^ 721);
+    if (flower.id === 'rose') blades.reverse();
+    else for (let i = blades.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [blades[i], blades[j]] = [blades[j], blades[i]];
+    }
+    organs.sites = sites;
+    organs.petals = blades.map(({ start, end }, index) => {
+      // Use the arc attribute's fourth component, preserving bloom precision.
+      // Keep matching strokes and hairs attached even in garden subsets.
+      [batches.points, batches.lines, batches.fibers].forEach((data, part) => {
+        for (let i = start[part] + 14; i < end[part]; i += part === 2 ? FIBER_STRIDE : STRIDE) {
+          data[i] = index + 1;
+        }
+      });
+      const count = (end[0] - start[0]) / STRIDE;
+      // Broad petals need more samples when shed at their full size.
+      const sampleCount = Math.min(count, Math.max(384, Math.min(3072, Math.ceil(count / 5))));
+      const grains = new Float32Array(6 * sampleCount);
+      for (let i = 0; i < grains.length; i += 6) {
+        const k = start[0] + Math.floor(rand() * count) * STRIDE;
+        grains.set(batches.points.subarray(k, k + 6), i);
+      }
+      return grains;
+    });
+  }
   return batches;
 }

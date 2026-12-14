@@ -1,3 +1,4 @@
+import { createSimulation } from '../physics/simulation.js';
 import { STRIDE, FIBER_STRIDE } from './geometry.js';
 import { dimensions, pollenVertices, tint, flowerFrame, crop } from './frame.js';
 import { rotation, smooth } from './math.js';
@@ -25,6 +26,8 @@ export function createRenderer(canvas, print = false) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: print, premultipliedAlpha: true, depth: true });
   if (!gl) throw new Error('WebGL is unavailable. Enable hardware acceleration or try another browser.');
 
+  const simulation = createSimulation({ gl });
+  let port;
   const stats = { buffers: 0, bytes: 0 };
   function beginFrame(instances) {
     Object.assign(stats, { instances, calls: 0, particles: 0 });
@@ -37,7 +40,7 @@ export function createRenderer(canvas, print = false) {
   const link = target[1];
   const u = {};
   for (const name of ['R', 'T', 'F', 'Asp', 'Offset', 'Ps', 'Alpha', 'Bias', 'Hair', 'Swing', 'Breeze', 'Wind', 'Tint', 'Density', 'Pollen',
-    'ToDensity', 'ToTint', 'Progress', 'Surplus', 'Bloom', 'ToBloom', 'Garden', 'Model', 'Pick']) {
+    'ToDensity', 'ToTint', 'Progress', 'Surplus', 'Bloom', 'ToBloom', 'Garden', 'Model', 'Pick', 'Bend', 'Ripple', 'Weather']) {
     u[name] = gl.getUniformLocation(program, 'u' + name);
   }
   const matrix = new Float32Array(9);
@@ -53,8 +56,20 @@ export function createRenderer(canvas, print = false) {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   } else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
+  function motion(index) {
+    const m = simulation.motion(index);
+    gl.uniform4fv(u.Bend,m.subarray(0,4));
+    gl.uniform4fv(u.Ripple,m.subarray(4,8));
+    gl.uniform4fv(u.Weather,m.subarray(8,12));
+    return simulation.enabled;
+  }
+  function airborne(frame) {
+    if (simulation.draw({ main:program, source, matrix:frame.r },frame,port)) stats.calls++;
+  }
+
   function resize() {
     dimensions(canvas);
+    port = { w:canvas.width, h:canvas.height, crop:[1,1,0,0], brightness:1 };
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
   }
 
@@ -68,9 +83,9 @@ export function createRenderer(canvas, print = false) {
     return { buffer, count: vertices.length / stride, bytes: stride * Float32Array.BYTES_PER_ELEMENT };
   }
 
-  function upload({ points, lines, fibers, falling }) {
+  function upload({ points, lines, fibers, falling, organs }) {
     return {
-      points: uploadBatch(points, STRIDE),
+      points: { ...uploadBatch(points, STRIDE), organs },
       lines: uploadBatch(lines, STRIDE),
       fibers: uploadBatch(fibers, FIBER_STRIDE),
       falling: uploadBatch(falling, FIBER_STRIDE),
@@ -97,7 +112,7 @@ export function createRenderer(canvas, print = false) {
     gl.vertexAttribPointer(locations[0], 3, gl.FLOAT, false, bytes, base);
     gl.vertexAttribPointer(locations[1], 4, gl.FLOAT, false, bytes, base + 12);
     gl.vertexAttribPointer(locations[2], 4, gl.FLOAT, false, bytes, base + 28);
-    gl.vertexAttribPointer(locations[3], 3, gl.FLOAT, false, bytes, base + 44);
+    gl.vertexAttribPointer(locations[3], 4, gl.FLOAT, false, bytes, base + 44);
   }
 
   function drawBatch(batch, mode, alpha, bias, animated = false, count = batch.count) {
@@ -149,11 +164,11 @@ export function createRenderer(canvas, print = false) {
     setTint(u.Tint, settings.colour);
     gl.uniform1f(u.Bloom, settings.bloom ?? 1);
     gl.uniform1f(u.Density, settings.density ?? 1);
-    if (includeFalling) drawBatch(scene.falling, gl.POINTS, weight * smooth(0.8, 1, settings.bloom ?? 1), 0, true);
+    if (includeFalling && !simulation.enabled) drawBatch(scene.falling, gl.POINTS, weight * smooth(0.8, 1, settings.bloom ?? 1), 0, true);
     gl.uniform1f(u.Density, 1);
     drawBatch(scene.lines, gl.LINES, weight * (view.lineAlpha ?? 0.2), 0);
     drawBatch(scene.fibers, gl.LINES, weight * (view.fiberAlpha ?? 0.7), 0.004, true);
-    if (settings.pollen) {
+    if (settings.pollen && !simulation.enabled) {
       scene.pollen ??= uploadBatch(pollenVertices(), STRIDE);
       gl.uniform1i(u.Pollen, 1);
       drawBatch(scene.pollen, gl.POINTS, 0.84 * weight, 0);
@@ -169,7 +184,7 @@ export function createRenderer(canvas, print = false) {
     const frame = flowerFrame(width, height, view, settings, transition);
     const { aspect, to, next, progress } = frame;
     beginFrame(1);
-    gl.uniform3f(u.Wind, ...frame.wind);
+    gl.uniform3f(u.Wind, ...(motion(0) ? [0,0,0] : frame.wind));
     gl.uniform1f(u.Density, settings.density ?? 1);
     setTint(u.Tint, settings.colour);
     gl.uniformMatrix3fv(u.R, false, rotation(matrix, time, x, y, orbit));
@@ -191,17 +206,18 @@ export function createRenderer(canvas, print = false) {
     } else {
       gl.disable(gl.BLEND);
       drawBatch(scene.points, gl.POINTS, 1, 0);
-      if ((settings.bloom ?? 1) >= 1) drawBatch(scene.falling, gl.POINTS, 1, 0, true);
+      if (!simulation.enabled && (settings.bloom ?? 1) >= 1) drawBatch(scene.falling, gl.POINTS, 1, 0, true);
     }
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     details(scene, view, settings, 1 - smooth(0, 0.22, progress), progress > 0 || settings.bloom < 1);
     if (transition) details(transition.scene, to, next, smooth(0.78, 1, progress));
+    airborne({ ...frame, r: matrix });
   }
 
-  const garden = createGardenPass(gl, u, drawBatch, setTint);
+  const garden = createGardenPass(gl, u, drawBatch, setTint, motion);
   const renderer = {
-    name: 'WebGL', resize, upload, draw, dispose, stats,
+    name: 'WebGL', simulation, resize, upload, draw, dispose, stats,
     pickGarden(...args) {
       const { calls, particles } = stats;
       try { return garden.pickGarden(...args); }
@@ -210,8 +226,10 @@ export function createRenderer(canvas, print = false) {
     drawGarden(items, camera, seconds) {
       beginFrame(items.filter(item => item.scene).length);
       garden.drawGarden(items, camera, seconds);
+      airborne({ r:camera.r, focal:12/camera.half, aspect:camera.aspect, garden:true, offset:0 });
     },
     destroy() {
+      simulation.clear();
       gl.deleteProgram(program);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
@@ -228,7 +246,8 @@ export function createRenderer(canvas, print = false) {
       }
       gl.viewport(0, 0, w, h);
       // Transform clip coordinates from the full projection to this top-left tile.
-      gl.uniform4f(u.Crop, ...crop(w, h, width, height, x, y));
+      port = { w,h,crop:crop(w,h,width,height,x,y),brightness };
+      gl.uniform4f(u.Crop, ...port.crop);
       gl.uniform1f(u.Brightness, brightness);
     };
     renderer.check = () => {

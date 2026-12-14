@@ -11,12 +11,20 @@ export function setupDiagnostics(active, change) {
     if (!renderer) return;
     const canvas = get('flower'), stats = renderer.stats;
     const ms = frames && elapsed ? elapsed / frames : 0;
+    const simulation = renderer.simulation.stats;
     const rows = {
       Engine: renderer.name, FPS: ms ? (1000 / ms).toFixed(1) : '—',
       'Frame interval': ms ? ms.toFixed(2) + ' ms' : '—',
       'Flower instances': stats.instances ?? 0,
       'Particles submitted': (stats.particles ?? 0).toLocaleString(),
       'Draw calls': stats.calls ?? 0,
+      'Simulation': simulation.backend,
+      'Physics quality': simulation.quality,
+      'Active / budget': (simulation.pollen + simulation.petals) + ' / ' + simulation.budget,
+      'Pollen / petals': simulation.pollen + ' / ' + simulation.petals,
+      'Simulation step': (simulation.step * 1000).toFixed(2) + ' ms',
+      'Compute dispatches': simulation.dispatches.toLocaleString(),
+      'Simulation buffers': (simulation.bytes / 1048576).toFixed(2) + ' MiB',
       'Tracked buffers': stats.buffers,
       'Buffer allocations': (stats.bytes / 1048576).toFixed(2) + ' MiB',
       Canvas: canvas.width + ' × ' + canvas.height, 'Device pixel ratio': devicePixelRatio,

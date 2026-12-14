@@ -53,3 +53,45 @@
   .study-tools button { padding-inline: 6px; }
   .study-tools { padding-inline: 3px; gap: 3px; }
 }
+
+#physics { margin-top: 14px; border-block: var(--line); font-size: 13px; }
+#physics summary { cursor: pointer; color: #dce9e3; padding: 12px 0; }
+#physics > summary { display: flex; align-items: center; gap: 8px; }
+#physics > summary::-webkit-details-marker { display: none; }
+#physics > summary::after {
+  content: ""; width: 6px; height: 6px; margin: -3px 4px 0 3px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+#physics[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
+#physics > summary span { margin-left: auto; font-size: 11px; color: #abb9b2; }
+#physics summary svg { width: 17px; height: 17px; color: var(--mint); }
+.advanced #physics > summary span, #physics summary:hover, #physics details[open] summary { color: var(--mint); }
+#physics p { font-size: 12px; color: #a2bab0; margin: 6px 0 12px; line-height: 1.45; }
+#physics input { accent-color: var(--mint); }
+#physics-enabled { width: 17px; height: 17px; }
+#physics .adjust { margin: 5px 0; }
+#physics .adjust span { font-size: 12px; color: var(--mint); font-variant-numeric: tabular-nums; }
+#physics select {
+  width: 55%; color: #e8f6ef; background: #17231e; border: var(--line);
+  border-radius: 10px; padding: 7px 4px; margin: 0; font: inherit; cursor: pointer;
+}
+#physics details { border-top: var(--line); }
+#physics details:first-of-type { margin-top: 13px; }
+.physics-actions { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 14px; }
+#physics .physics-actions button {
+  width: auto; color: var(--mint); padding: 0 10px; font-size: 12px; height: 34px; border: var(--line);
+}
+#physics .physics-actions button:hover { background: #203b31; }
+.advanced #studio label:is([for="wind"],[for="direction"],[for="pollen"]) { display: none; }
+.brushing:not(.cinematic) #flower { cursor: crosshair; }
+#end-force {
+  position: absolute; top: calc(100% + 200px); left: 0; pointer-events: auto;
+  width: var(--menu-width); height: 34px; background: #203b31; color: var(--mint); font-size: 13px;
+}
+@media (max-width: 954px), (max-height: 540px) {
+  #end-force { position: fixed; width: auto; top: var(--top); left: var(--edge); padding: 0 12px; }
+}
+@media (max-width: 735px) and (orientation: portrait) {
+  .garden-open:not(.cinematic):has(#objects:empty):has(#physics:not([open])) { --sheet: 186px; }
+  .garden-open:not(.cinematic):has(#objects:empty):has(#physics[open]) { --sheet: min(40dvh,350px); }
+}

@@ -6,10 +6,11 @@ uniform float uBrightness;
 attribute vec3 aPos;
 attribute vec4 aInk;
 attribute vec4 aBud, bBud;
-attribute vec3 aArc, bArc;
+attribute vec4 aArc, bArc;
 uniform float uBloom, uToBloom;
 uniform vec4 uTint;
 uniform vec3 uWind;
+uniform vec4 uBend, uRipple, uWeather;
 uniform float uDensity;
 uniform bool uPollen;
 // The fourth component of aLink is a grain seed in a paired draw,
@@ -61,12 +62,14 @@ vec3 unfold(vec3 p, vec4 bud, vec3 arc, float bloom) {
 
 void main() {
   float s = aInk.w, tip = uProgress > 0.0 ? 0.0 : aLink.w;
-  vec3 p = unfold(aPos, aBud, aArc, uBloom);
+  float rank = aArc.w;
+  vec3 p = unfold(aPos, aBud, aArc.xyz, uBloom);
   vec3 ink = pigment(aInk.rgb, aBud.x, uTint, uBloom);
   float opacity = uAlpha;
   if (uBloom < 1.0 && abs(aBud.x) == 2.0 && tip >= 0.0) opacity *= smoothstep(0.9, 1.0, uBloom);
   float size = uPs;
   float visibility = step(fract(s * 239.27), uDensity);
+  if (rank > 0.0 && rank <= uWeather.y) visibility = 0.0;
   if (uProgress > 0.0) {
     // Stagger the release along a slow travelling wave. At both ends
     // the cloud radius and its derivative vanish.
@@ -78,7 +81,7 @@ void main() {
     float angle = 6.283185 * h.x + 2.6 * t;
     float z = 2.0 * h.y - 1.0;
     vec3 ray = vec3(cos(angle) * sqrt(1.0 - z*z), z, sin(angle) * sqrt(1.0 - z*z));
-    p = mix(p, unfold(bPos, bBud, bArc, uToBloom), k);
+    p = mix(p, unfold(bPos, bBud, bArc.xyz, uToBloom), k);
     vec3 eddy = flow(p * 1.3 + ray, uT + t * 4.0);
     p += cloud * (ray * (0.28 + 1.43 * h.z) + 0.25 * eddy + vec3(0.0, 0.23, 0.0));
     ink = mix(ink, pigment(aLink.rgb, bBud.x, uToTint, uToBloom), k);
@@ -119,6 +122,7 @@ void main() {
                           -age * 0.66 + 0.06 * sin(age * 3.7), 0.16 * sin(age * 2.0));
     tip = 0.0;
   }
+  vec3 rest = p;
   if (uSwing > 0.0) {
     // Hanging clusters have an almost fixed attachment and a moving tip.
     float angle = 0.97 * uT + 0.85 * p.x + p.z;
@@ -147,6 +151,14 @@ void main() {
 
   // Local deformation precedes the instance transform. A shared, more
   // distant camera keeps the composition in one depth space.
+  if (uWeather.z > 0.0) {
+    float reach = clamp((rest.y - uBend.w) * uWeather.w, 0.0, 1.0);
+    float leaf = aBud.x == 0.0 ? 0.42 : (aBud.x < 0.0 ? 0.65 : 1.0);
+    float wave = sin(uWeather.x * 5.2 + p.x * 5.0 + p.z * 3.0 + p.y * 1.7);
+    vec3 ripple = uRipple.xyz * reach + uRipple.w * leaf * vec3(0.3 * wave, wave, cos(4.0*p.y + 3.7*uWeather.x + p.z));
+    p = mix(rest, p, smoothstep(0.0, 0.14, reach));
+    p += uWeather.z * reach * reach * (uBend.xyz + ripple);
+  }
   if (uGarden) p = 0.5 * (uModel * vec4(p, 1.0)).xyz;
   vec3 q = uR * p;
   float w = 6.0 - q.z;

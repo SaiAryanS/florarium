@@ -38,6 +38,7 @@ export function previewScene(source, ready, fail) {
     worker.terminate();
     for (const scene of assets.values()) engine.dispose(scene);
     assets.clear();
+    engine?.simulation.clear();
     if (gpu) engine?.destroy();
     if (surface) surface.width = surface.height = 1;
   }
@@ -48,6 +49,7 @@ export function previewScene(source, ready, fail) {
     else {
       worker.terminate();
       for (const item of owners) item.scene = assets.get(item.flower.id);
+      if (source.simulation && engine) engine.simulation.copyFrom(source.simulation);
       ready();
     }
   }
@@ -135,7 +137,12 @@ export function previewScene(source, ready, fail) {
     return visible;
   }
 
-  return { render, close };
+  function advance(dt) {
+    if (!engine?.simulation.enabled) return;
+    const items = source.items ?? [{ scene:source.scene, flower:source.flower, ...source.settings }];
+    engine.simulation.advance(dt,engine.simulation.config,items,source.time,null,0,source.transition?.progress);
+  }
+  return { render, close, advance };
 }
 
 export function defaultCamera() {

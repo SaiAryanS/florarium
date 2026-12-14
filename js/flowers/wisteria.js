@@ -33,6 +33,7 @@ function floret(g, center, axis, size, light, drop) {
       tint(mix3([0.31, 0.08, 0.7], lavender, 0.52 * u + 0.25 * v), light));
   }
   g.emerge(center, 0.12 + delay);
+  g.pollen(at(0, -0.31, 0.34));
   oval(g, at(0, -0.31, 0.34), fr.dir([0, -0.6, 1]), size * 0.17, size * 0.41, violet, 96);
 }
 

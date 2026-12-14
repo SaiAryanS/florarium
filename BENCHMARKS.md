@@ -2,7 +2,35 @@
 
 Measured on 14 December 2026 on the same Apple M5 Mac with Safari 27.2 and Brave in headless Chromium 159 mode. The [benchmark](tests/benchmark.html) runs in the browser on a local static origin. [Run instructions](README.md#benchmarks-and-validation) cover reproduction.
 
-## Frame cadence
+## Phase 3.2 environmental physics
+
+The [extended physics checks](tests/physics.html?soak) ran on 14 December 2026 on an Apple M5 in headless Brave 159.1.101.63 at 1280 × 720. WebGL used JavaScript integration and WebGPU used WGSL compute. Both used the same seeded inputs. The particle populations differ where backend limits apply.
+
+Each case advances four simulated seconds before rendering, warms up for 20 frames and times 100 frames including a final queue drain. FPS and mean milliseconds per frame include refresh scheduling. The largest measured callback gaps were 17.60 ms on WebGL and 17.00 ms on WebGPU. These results are near the display cadence and do not establish a maximum throughput or a GPU kernel time.
+
+| Workload | WebGL FPS / ms | WebGL pollen / petals | WebGPU FPS / ms | WebGPU pollen / petals |
+| --- | --- | --- | --- | --- |
+| Lily with pollen | 59.91 / 16.69 | 262 / 0 | 59.98 / 16.67 | 262 / 0 |
+| Lily with petals | 59.92 / 16.69 | 0 / 15 | 59.99 / 16.67 | 0 / 15 |
+| Lily in Petal Storm | 59.92 / 16.69 | 493 / 24 | 59.99 / 16.67 | 493 / 60 |
+| Storm with moving vortex | 59.96 / 16.68 | 493 / 24 | 60.00 / 16.67 | 493 / 60 |
+| Lily at Ultra, maximum rates | 59.93 / 16.69 | 1,098 / 34 | 59.99 / 16.67 | 2,774 / 95 |
+| Five mixed emitters | 59.94 / 16.68 | 618 / 24 | 59.98 / 16.67 | 2,397 / 31 |
+| Ten mixed emitters | 59.91 / 16.69 | 620 / 24 | 59.99 / 16.67 | 2,398 / 32 |
+
+Counts are live simulated objects at the end of each case, excluding the underlying flower grains. Workloads use High quality except the Ultra row. Gardens use Wildflower Meadow with lily, rose, lotus, sunflower and moth orchid. The ten-plant scene repeats the same five species.
+
+The frozen ten-flower garden rendered and encoded a **3840 × 2160 PNG** in a median **87.60 ms on WebGL** and **148.50 ms on WebGPU**. These are three timed samples per renderer after one warm-up, including tiled rendering, transfer, background and encoding. Disk writes, worker generation and first-time shader compilation are excluded. The live particle arrays matched before and after export and independent preview playback.
+
+Both paths passed the 108,000-step stability test (30 simulated minutes), finite-value, velocity, lifetime and budget checks. The suite also covers all eleven emitter layouts, natural shedding and rebloom, the six presets, cursor forces and adaptive quality using synthetic frame intervals. This is an accelerated stability check. Longer thermal tests and physical phone and tablet tests remain outstanding.
+
+With advanced physics disabled, all 44 same-browser pixel comparisons matched the generators and renderers at revision `5ba8f81`. This covered eleven flowers at mature and 60% bloom, with 480 × 420 WebGL readbacks and WebGPU offscreen tiles at 0.85 seconds. Separately, PNGs saved in an older browser session differed by one level in a small number of channels. The largest mean RGB difference in that comparison was below 0.002 on a 0–255 scale. The browser session also exercised emulated touch input, renderer changes, sharing, pause, reduced motion, morphing, replay and native-resolution downloads.
+
+## Phase 3.1 results
+
+The following sections describe the earlier renderer migration, before the physics work.
+
+### Frame cadence
 
 Each cell reports **frames per second / mean milliseconds per frame** from the final instrumented run. The harness uses a 1280 × 720 drawing buffer, a deterministic animation clock, 20 warm-up frames and 100 timed frames per case. It includes the wait for outstanding GPU work. Refresh scheduling limits these results. They measure application frame cadence, not isolated shader time or maximum throughput.
 

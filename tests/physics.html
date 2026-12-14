@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florarium | Physics checks and benchmark</title>
+<link rel="icon" href="../bloom.svg">
+<style>
+  body { margin: 3vw; background: #060907; color: #9bf3cf; font: 14px/1.6 monospace; }
+  h1 { font: 30px Georgia, serif; color: white; }
+  button { font: inherit; padding: 6px 18px; background: #9bf3cf; border-radius: 18px; }
+  #stage { overflow: hidden; height: min(48vh,720px); background: black; display: grid; place-content: center; }
+  section { display: grid; grid-template-columns: repeat(auto-fit,minmax(300px,1fr)); gap: 12px; }
+  figure { margin: 0; }
+  figure canvas { width: 100%; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>Florarium physics checks</h1>
+<p>Keep the page visible. The tests run both available backends, check the simulation and time comparable scenes at 1280 × 720.</p>
+<button id="run">Start checks</button>
+<pre id="result" role="status"></pre>
+<div id="stage"></div>
+<section></section>
+<script type="module" src="physics.js"></script>
+</html>

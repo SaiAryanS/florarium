@@ -69,6 +69,7 @@ export const lotus = {
       const a = i * GOLDEN_ANGLE, r = g.rnd(0.32, 0.52), h = g.rnd(0.28, 0.46);
       const at = t => fr.pt(polar(a, 0.2 + (r - 0.2) * t * t, h * t + 0.04));
       stroke(g, at, [1, 0.86, 0.25], 7);
+      g.pollen(at(1));
       oval(g, at(1), fr.dir(polar(a, 0.8, 1)), 0.014, 0.054, [1, 0.81, 0.21], 78);
     }
   },

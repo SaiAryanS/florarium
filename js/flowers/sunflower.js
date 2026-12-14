@@ -26,6 +26,7 @@ function disk(g, fr) {
       const p = polar(a, r + radius * Math.cos(b), z + t * height + opening * 0.007 * lobes, radius * Math.sin(b));
       const color = mix3([0.15, 0.042, 0.022], head, t);
       const pollen = t > 0.91 && lobes > 0.59 && u > 0.65 && u < 0.9;
+      if (pollen) g.pollen(fr.pt(p));
       g.point(fr.pt(p), tint(pollen ? [1, 0.68, 0.1] : color, shade * (0.57 + 0.67 * t)));
     }
   }

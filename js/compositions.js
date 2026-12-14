@@ -1,3 +1,4 @@
+import { configuration } from './physics/settings.js';
 import { clamp } from './engine/math.js';
 
 export const gardenKey = 'florarium.garden';
@@ -42,7 +43,7 @@ export function composition(data, catalog) {
   if (Array.isArray(items)) {
     const camera = garden.camera ?? garden;
     return {
-      version: 3, mode: 'garden', selected: finite(garden.selected, items.length - 1),
+      version: 3, mode: 'garden', physics: configuration(data.physics ?? garden.physics), selected: finite(garden.selected, items.length - 1),
       yaw: finite(camera.yaw), pitch: finite(camera.pitch, 0, -1.2, 1.2), zoom: finite(camera.zoom, 1, 0.4, 2.5),
       items: items.map((plant, i) => {
         const id = identify(plant);
@@ -71,7 +72,7 @@ export function composition(data, catalog) {
   }
   const s = data.settings ?? data.flower?.settings ?? data;
   return {
-    version: 3, mode: 'flower', id: identify(data), orbit: finite(data.orbit), x: finite(data.x), y: finite(data.y),
+    version: 3, mode: 'flower', physics: configuration(data.physics), id: identify(data), orbit: finite(data.orbit), x: finite(data.x), y: finite(data.y),
     settings: {
       bloom: finite(s.bloom, 1, 0, 1), density: finite(s.density, 1, 0.1, 1), colour: colour(s.colour ?? s.color),
       wind: finite(s.wind, 0, 0, 1), direction: finite(s.direction, 0, 0, 360), speed: finite(s.speed, 1, 0.1, 2),

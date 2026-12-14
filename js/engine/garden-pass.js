@@ -40,7 +40,7 @@ export function gardenCamera(aspect, yaw, pitch, zoom) {
   return { aspect, half, r, project, drag };
 }
 
-export function createGardenPass(gl, u, drawBatch, setTint) {
+export function createGardenPass(gl, u, drawBatch, setTint, motion) {
   function drawGarden(items, camera, seconds, picking = false) {
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -64,6 +64,7 @@ export function createGardenPass(gl, u, drawBatch, setTint) {
         if (!scene) continue;
         const view = flower.view ?? {};
         const time = seconds + item.phase;
+        const advanced = motion(index);
         gl.uniformMatrix4fv(u.Model, false, matrix);
         gl.uniform1f(u.T, time);
         gl.uniform1f(u.Hair, 1 + 0.45 * Math.sin(time * 0.55));
@@ -79,7 +80,7 @@ export function createGardenPass(gl, u, drawBatch, setTint) {
         gl.uniform1f(u.Ps, size(view, scale));
         if (!pass) {
           drawBatch(scene.points, gl.POINTS, 1, 0, false, Math.ceil(scene.points.count * fraction));
-          if (bloom >= 1) drawBatch(scene.falling, gl.POINTS, 1, 0, true);
+          if (!advanced && bloom >= 1) drawBatch(scene.falling, gl.POINTS, 1, 0, true);
         } else {
           drawBatch(scene.lines, gl.LINES, view.lineAlpha ?? 0.2, 0);
           drawBatch(scene.fibers, gl.LINES, view.fiberAlpha ?? 0.7, 0.004, true);
