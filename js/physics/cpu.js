@@ -1,3 +1,4 @@
+import { lightCode } from '../cinema/light.js';
 import { smooth, clamp } from '../engine/math.js';
 import { air } from './field.js';
 import { step, samples, tiers } from './settings.js';
@@ -20,7 +21,8 @@ export function cpuDriver(gl,detail) {
   }
   compile(gl.VERTEX_SHADER,`
     attribute vec4 position, ink;
-    uniform vec4 lens, crop, screen;
+    ${lightCode(false)}
+    uniform vec4 lens, crop, screen,sun,warmth,neon,atmosphere;
     uniform mat3 rotation;
     varying vec4 colour;
     void main() {
@@ -29,12 +31,13 @@ export function cpuDriver(gl,detail) {
       vec2 xy = vec2(q.x/lens.y,q.y+lens.z)*lens.x;
       gl_Position = vec4(xy*crop.xy+crop.zw*w,-.15*q.z*w,w);
       gl_PointSize = max(1.,position.w*screen.z*6./max(.05,w));
-      colour = vec4(ink.rgb*screen.w,ink.a);
+      colour = vec4(illuminate(ink.rgb,q,position.xyz,-1.0,0.5,0.0,sun,warmth,neon,atmosphere)*screen.w,ink.a);
     }`);
   compile(gl.FRAGMENT_SHADER,'precision mediump float; varying vec4 colour; void main(){gl_FragColor=colour;}');
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   const loc = name => gl.getUniformLocation(program,name);
+  const lights=['sun','warmth','neon','atmosphere'].map(loc);
   const uniforms = ['lens','crop','screen'].map(loc);
   const rotation = loc('rotation');
   const attributes = ['position','ink'].map(name => gl.getAttribLocation(program,name));
@@ -107,6 +110,7 @@ export function cpuDriver(gl,detail) {
     }
     gl.useProgram(program);
     gl.uniformMatrix3fv(rotation,false,matrix);
+    lights.forEach((loc,i)=>gl.uniform4fv(loc,f.subarray(52+i*4,56+i*4)));
     uniforms.forEach((location,j)=>gl.uniform4fv(location,f.subarray(36+j*4,40+j*4)));
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,points.subarray(0,index));

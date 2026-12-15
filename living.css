@@ -95,3 +95,56 @@
   .garden-open:not(.cinematic):has(#objects:empty):has(#physics:not([open])) { --sheet: 186px; }
   .garden-open:not(.cinematic):has(#objects:empty):has(#physics[open]) { --sheet: min(40dvh,350px); }
 }
+
+/* Living Garden and growth study */
+#ecosystem { margin:12px 0; border-block:var(--line); padding:9px 0; }
+#ecosystem summary { cursor:pointer; color:var(--mint); padding:5px 0; }
+#ecosystem label,.eco-row { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:8px 0; font:12px system-ui; }
+#ecosystem label output { margin-left:auto; font-variant-numeric:tabular-nums; }
+#ecosystem input,#plant-grow,#development input { accent-color:var(--mint); }
+#ecosystem input[type=range] { width:38%; }
+#ecosystem p { font:12px/1.5 system-ui; color:#b6c4be; }
+#ecosystem #eco-report { color:var(--mint); }
+#garden #ecosystem button { padding:0 7px; border:var(--line); font-size:12px; }
+#ecosystem select { max-width:100%; min-width:0; }
+#eco-preset { width:100%; margin-top:8px; }
+#eco-kind { flex:1; }
+#eco-colour { background:transparent; border:none; }
+#plant-age { min-width:0; flex:1; margin:4px; }
+#inspector .eco-row { display:none; }
+#garden-panel:has(#ecosystem[open],#eco-enabled:checked) #inspector .eco-row { display:flex; }
+#book-list .collection { border-top:var(--line); margin-top:12px; }
+#development { padding:0; border:none; width:100vw; height:100dvh; max-width:none; max-height:none; color:white; background:black; font:13px system-ui; }
+#development[open] { display:grid; grid-template-rows:auto 1fr auto; }
+#development :is(header,footer) { position:static; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; padding:14px; pointer-events:auto; }
+#development canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; }
+#growth-area { position:relative; min-height:0; }
+#development :is(button,select) { color:var(--mint); background:#101915; border:var(--line); font:13px system-ui; border-radius:18px; padding:6px 12px; width:auto; min-height:34px; }
+#development button:hover { background:#234237; }
+#development h2 { font:25px Georgia; margin:0; }
+#growth-stage { flex-basis:100%; text-align:center; color:#bccac3; line-height:1.5; }
+#growth-age { width:min(780px,92%); }
+#milestones { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; flex-basis:100%; }
+#milestones button { font-size:11px; color:#b7c7c0; }
+#milestones button[aria-current=true] { background:var(--mint); color:#0c241c; }
+#development.clean :is(header,footer) { display:none; }
+#development.clean #growth-area { grid-row:1/-1; }
+@media(max-width:735px),(max-height:540px){
+  #modes #growth { padding:0 7px; }
+  #development :is(header,footer) { gap:5px; padding:6px; }
+  #development h2 { font-size:18px; }
+  #development :is(button,select) { font-size:11px; min-height:28px; height:29px; padding:3px 7px; }
+  #development #milestones { flex-wrap:nowrap; overflow-x:auto; justify-content:start; }
+  #milestones button { flex-shrink:0; }
+}
+@media(max-height:480px){
+  #development h2,#growth-stage { display:none; }
+}
+#development[open] { grid-template-columns:minmax(0,1fr); }
+#development :is(header,footer),#milestones { min-width:0; }
+#growth-zoom { width:84px; }
+@media(max-width:370px){
+  #modes button,#modes :is(#growth,#encyclopedia,#wallpaper) { font-size:11px; padding:0 5px; }
+}
+.share-note { display:none; }
+.gardening .share-note { display:block; color:#b6c4be; font-size:12px; }

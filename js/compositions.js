@@ -1,3 +1,5 @@
+import { environment } from './cinema/environment.js';
+import { configuration as ecosystem } from './life/ecosystem.js';
 import { configuration } from './physics/settings.js';
 import { clamp } from './engine/math.js';
 
@@ -30,7 +32,9 @@ export const bouquets = {
 // Accept the flat v2 studio settings and the garden snapshot's nested
 // flower, model matrix and camera fields. Never hydrate arbitrary properties.
 export function composition(data, catalog) {
-  if (!data || (data.version && !/^[23](\.\d+)?$/.test(data.version))) throw new Error('Unknown composition version.');
+  if (!data || typeof data!=='object' || (data.version!=null && !/^[23](\.\d+){0,2}$/.test(data.version))) throw new Error('Unknown composition version.');
+  const sky=data.environment??data.garden?.environment;
+  if(sky!=null&&(typeof sky!=='object'||Array.isArray(sky)))throw Error('Invalid environment.');
   function identify(record) {
     const id = typeof record === 'string' ? record :
       record.flower?.id ?? record.flower ?? record.speciesId ?? record.species ?? record.id;
@@ -41,14 +45,15 @@ export function composition(data, catalog) {
   const garden = data.garden ?? data;
   const items = Array.isArray(garden) ? garden : garden.items ?? garden.instances ?? garden.flowers;
   if (Array.isArray(items)) {
+    if(items.length>256)throw new Error('Garden too large.');
     const camera = garden.camera ?? garden;
     return {
-      version: 3, mode: 'garden', physics: configuration(data.physics ?? garden.physics), selected: finite(garden.selected, items.length - 1),
+      version: 3, mode: 'garden', environment:environment(data.environment??garden.environment), ecosystem:ecosystem(garden.ecosystem), physics: configuration(data.physics ?? garden.physics), selected: finite(garden.selected, items.length - 1),
       yaw: finite(camera.yaw), pitch: finite(camera.pitch, 0, -1.2, 1.2), zoom: finite(camera.zoom, 1, 0.4, 2.5),
       items: items.map((plant, i) => {
         const id = identify(plant);
         const item = {
-          id, name: typeof plant.name === 'string' && plant.name.trim() ? plant.name.trim().slice(0, 48) : undefined,
+          id, age:finite(plant.age,1,0,1), growing:plant.growing===true, name: typeof plant.name === 'string' && plant.name.trim() ? plant.name.trim().slice(0, 48) : undefined,
           scale: finite(plant.scale, 1, 0.2, 2), phase: finite(plant.phase, ((i + 1) * 1.78) % 8),
           colour: colour(plant.colour ?? plant.color), bloom: finite(plant.bloom, 1, 0, 1),
         };
@@ -72,7 +77,7 @@ export function composition(data, catalog) {
   }
   const s = data.settings ?? data.flower?.settings ?? data;
   return {
-    version: 3, mode: 'flower', physics: configuration(data.physics), id: identify(data), orbit: finite(data.orbit), x: finite(data.x), y: finite(data.y),
+    version: 3, mode: 'flower', environment:environment(data.environment), physics: configuration(data.physics), id: identify(data), orbit: finite(data.orbit), x: finite(data.x), y: finite(data.y),
     settings: {
       bloom: finite(s.bloom, 1, 0, 1), density: finite(s.density, 1, 0.1, 1), colour: colour(s.colour ?? s.color),
       wind: finite(s.wind, 0, 0, 1), direction: finite(s.direction, 0, 0, 360), speed: finite(s.speed, 1, 0.1, 2),
@@ -85,6 +90,7 @@ export function sharing(catalog, capture, restore, notice) {
   const get = id => document.getElementById(id);
   const feedback = text => { get('share-info').textContent = text; };
   const load = (text, fromLink = false) => {
+    if(text.length>1000000)throw new Error("Composition exceeds size limit.");
     const state = composition(JSON.parse(text), catalog);
     restore(state, fromLink);
     notice('Opened ' + (state.mode === 'garden' ? 'garden' : 'flower') + ' composition.');
@@ -118,13 +124,14 @@ export function sharing(catalog, capture, restore, notice) {
   get('composition-file').onchange = async event => {
     const file = event.target.files[0];
     if (!file) return;
-    try { load(await file.text()); }
+    try { if(file.size>4000000)throw Error('File too large');load(await file.text()); }
     catch { feedback('Could not read that composition. Check the flower IDs and JSON format.'); }
     event.target.value = '';
   };
   function fromLink() {
     if (!location.hash.startsWith('#florarium=')) return;
     try {
+      if(location.hash.length>3000011)throw Error('Link too large');
       const token = decodeURIComponent(location.hash.slice(11));
       if (token.startsWith('{')) load(token, true);
       else {

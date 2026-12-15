@@ -10,7 +10,7 @@ const MAX_STEPS = 6;
 function initial(capacity, seed) {
   return {
     seed, clock:0, remainder:0, tick:0, sequence:seed, credit:[0,0], nextPetal:1, cursor:[0,0],
-    expiry:new Uint32Array(capacity), ids:new Uint32Array(capacity), params:new Float32Array(52),
+    expiry:new Uint32Array(capacity), ids:new Uint32Array(capacity), params:new Float32Array(68),
     stems:[], pollen:0, petals:0, tier:1, pressure:0, relief:0, cooldown:0,
   };
 }
@@ -200,6 +200,7 @@ export function createSimulation({ gpu, gl }) {
     const diameter = Math.max(.55,port.h*port.crop[1]*frame.focal*(frame.garden ? .5 : 1)/2350);
     f.set([port.w,port.h,diameter,port.brightness,s.pollen,n*detail(),split,Math.sqrt(256/n)],44);
     if (!s.pollen && !s.petals) return false;
+    if(port.light)f.set(port.light,52);else f.fill(0,52);
     driver.draw(pass,f,s.pollen+s.petals*n*detail());
     return true;
   }

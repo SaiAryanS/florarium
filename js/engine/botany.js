@@ -70,6 +70,7 @@ export function stem(g, at, r0, r1, count, base = [0.12, 0.33, 0.11], tip = [0.4
 
 // A folded leaf with a raised rib, optional marginal teeth and paired veins.
 export function leaf(g, start, end, width, count, { teeth = 0, arch = 0.09, tilt = 0, heart = false } = {}) {
+  g.foliage(start);
   const axis = sub(end, start);
   const side = norm(cross(axis, [0, tilt, 1]));
   const normal = norm(cross(side, axis));
@@ -90,4 +91,5 @@ export function leaf(g, start, end, width, count, { teeth = 0, arch = 0.09, tilt
   for (let i = 1; i <= 7; i++) for (const sign of [-1, 1]) {
     stroke(g, t => at(0.1 * i + 0.23 * t, sign * t * 0.94), [0.41, 0.58, 0.18], 7);
   }
+  g.foliage();
 }

@@ -1,3 +1,5 @@
+import { dark, drops, lighting, weather } from '../cinema/environment.js';
+import { lifeAssets } from '../life/render.js';
 import { createSimulation } from '../physics/simulation.js';
 import { STRIDE, FIBER_STRIDE } from './geometry.js';
 import { dimensions, pollenVertices, tint, flowerFrame, crop } from './frame.js';
@@ -23,13 +25,20 @@ function createProgram(gl, print) {
 }
 
 export function createRenderer(canvas, print = false) {
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: print, premultipliedAlpha: true, depth: true });
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, depth: true });
   if (!gl) throw new Error('WebGL is unavailable. Enable hardware acceleration or try another browser.');
 
   const simulation = createSimulation({ gl });
   let port;
   const stats = { buffers: 0, bytes: 0 };
+  let climate, rainBatch, snowBatch;
   function beginFrame(instances) {
+    const values=lighting(climate)?.uniforms??dark;
+    port.light=values;
+    for(const [i,key] of ['sun','warmth','neon','atmosphere'].entries()){
+      gl.uniform4fv(u[key],values.slice(i*4,i*4+4));
+    }
+    gl.clearColor(0,0,0,print||climate?.enabled?0:1);
     Object.assign(stats, { instances, calls: 0, particles: 0 });
   }
   const program = createProgram(gl, print);
@@ -39,10 +48,11 @@ export function createRenderer(canvas, print = false) {
   const target = attributes(['bPos', 'aLink', 'bBud', 'bArc']);
   const link = target[1];
   const u = {};
-  for (const name of ['R', 'T', 'F', 'Asp', 'Offset', 'Ps', 'Alpha', 'Bias', 'Hair', 'Swing', 'Breeze', 'Wind', 'Tint', 'Density', 'Pollen',
+  for (const name of ['R', 'T', 'F', 'Asp', 'Offset', 'Ps', 'Alpha', 'Bias', 'Hair', 'Swing', 'Signal', 'Breeze', 'Wind', 'Tint', 'Density', 'Pollen',
     'ToDensity', 'ToTint', 'Progress', 'Surplus', 'Bloom', 'ToBloom', 'Garden', 'Model', 'Pick', 'Bend', 'Ripple', 'Weather']) {
     u[name] = gl.getUniformLocation(program, 'u' + name);
   }
+  for(const key of ['sun','warmth','neon','atmosphere','uStorm'])u[key]=gl.getUniformLocation(program,key);
   const matrix = new Float32Array(9);
   for (const location of source) gl.enableVertexAttribArray(location);
   gl.vertexAttrib4f(link, 0, 0, 0, 0);
@@ -52,9 +62,9 @@ export function createRenderer(canvas, print = false) {
   if (print) {
     u.Crop = gl.getUniformLocation(program, 'uCrop');
     u.Brightness = gl.getUniformLocation(program, 'uBrightness');
-    // The transparent canvas contains premultiplied colour, including fine strokes.
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  } else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+  // Keep opaque black opaque and accumulate coverage for sky and export layers.
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
   function motion(index) {
     const m = simulation.motion(index);
@@ -64,6 +74,13 @@ export function createRenderer(canvas, print = false) {
     return simulation.enabled;
   }
   function airborne(frame) {
+    const storm=weather(climate);
+    if(storm){
+      const stream=storm.rain ? rainBatch??=uploadBatch(drops(true),STRIDE) : snowBatch??=uploadBatch(drops(false),STRIDE);
+      gl.uniform4f(u.uStorm,storm.rain?2:1,lighting(climate).wind,climate.turbulence,port.h*port.crop[1]);
+      drawBatch(stream,gl.POINTS,1,0,false,storm.count);
+      gl.uniform4f(u.uStorm,0,0,0,0);
+    }
     if (simulation.draw({ main:program, source, matrix:frame.r },frame,port)) stats.calls++;
   }
 
@@ -83,6 +100,50 @@ export function createRenderer(canvas, print = false) {
     return { buffer, count: vertices.length / stride, bytes: stride * Float32Array.BYTES_PER_ELEMENT };
   }
 
+  const assets = lifeAssets(upload,dispose);
+  const instancing = gl.getExtension('ANGLE_instanced_arrays');
+  let transforms;
+  function clearTransforms() {
+    if (transforms) release(transforms);
+    transforms = undefined;
+  }
+  const life = {
+    clear() { assets.clear(); clearTransforms(); },
+    draw(items, camera) {
+      const all = assets.draw(items, camera);
+      stats.butterflies = all.filter(item => item.insect).length;
+      if (!instancing || stats.butterflies < 2) {
+        clearTransforms();
+        return all;
+      }
+      const groups = new Map(), result = [];
+      for (const item of all) {
+        if (!item.insect) { result.push(item); continue; }
+        if (!groups.has(item.scene)) groups.set(item.scene, []);
+        groups.get(item.scene).push(item);
+      }
+      const data = new Float32Array(stats.butterflies * 15);
+      let offset = 0;
+      for (const copies of groups.values()) {
+        const matrix = copies[0].matrix.slice();
+        matrix[3] = -2;
+        result.push({ ...copies[0], matrix, batch: { offset, count: copies.length } });
+        for (const item of copies) {
+          data.set(item.matrix.subarray(12,15),offset);
+          data.set(item.matrix.subarray(0,12),offset + 3);
+          offset += 15;
+        }
+      }
+      if (!transforms || transforms.count !== stats.butterflies) {
+        clearTransforms();
+        transforms = uploadBatch(data, STRIDE);
+      } else {
+        gl.bindBuffer(gl.ARRAY_BUFFER, transforms.buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+      }
+      return result;
+    }
+  };
   function upload({ points, lines, fibers, falling, organs }) {
     return {
       points: { ...uploadBatch(points, STRIDE), organs },
@@ -115,7 +176,7 @@ export function createRenderer(canvas, print = false) {
     gl.vertexAttribPointer(locations[3], 4, gl.FLOAT, false, bytes, base + 44);
   }
 
-  function drawBatch(batch, mode, alpha, bias, animated = false, count = batch.count) {
+  function drawBatch(batch, mode, alpha, bias, animated = false, count = batch.count, instances) {
     if (!batch.count || !alpha) return;
     bind(batch, source);
     if (animated) {
@@ -126,7 +187,19 @@ export function createRenderer(canvas, print = false) {
     gl.uniform1f(u.Bias, bias);
     stats.calls++;
     if (mode === gl.POINTS) stats.particles += count;
-    gl.drawArrays(mode, 0, count);
+    if (instances) {
+      bind(transforms, target, instances.offset / STRIDE);
+      for (const location of target) {
+        gl.enableVertexAttribArray(location);
+        instancing.vertexAttribDivisorANGLE(location, 1);
+      }
+      instancing.drawArraysInstancedANGLE(mode, 0, count, instances.count);
+      if (mode === gl.POINTS) stats.particles += count * (instances.count - 1);
+      for (const location of target) {
+        instancing.vertexAttribDivisorANGLE(location, 0);
+        gl.disableVertexAttribArray(location);
+      }
+    } else gl.drawArrays(mode, 0, count);
     if (animated) gl.disableVertexAttribArray(link);
   }
 
@@ -189,6 +262,7 @@ export function createRenderer(canvas, print = false) {
     setTint(u.Tint, settings.colour);
     gl.uniformMatrix3fv(u.R, false, rotation(matrix, time, x, y, orbit));
     gl.uniform1f(u.T, time);
+    gl.uniform1f(u.Signal, frame.signal);
     gl.uniform1f(u.Swing, frame.swing);
     gl.uniform1f(u.Breeze, frame.breeze);
     gl.uniform1f(u.Asp, aspect);
@@ -217,7 +291,8 @@ export function createRenderer(canvas, print = false) {
 
   const garden = createGardenPass(gl, u, drawBatch, setTint, motion);
   const renderer = {
-    name: 'WebGL', simulation, resize, upload, draw, dispose, stats,
+    set environment(value){climate=value;},
+    name: 'WebGL', simulation, life, resize, upload, draw, dispose, stats,
     pickGarden(...args) {
       const { calls, particles } = stats;
       try { return garden.pickGarden(...args); }
@@ -225,10 +300,14 @@ export function createRenderer(canvas, print = false) {
     },
     drawGarden(items, camera, seconds) {
       beginFrame(items.filter(item => item.scene).length);
-      garden.drawGarden(items, camera, seconds);
+      const all=life.draw(items,camera);
+      garden.drawGarden(all, camera, seconds);
       airborne({ r:camera.r, focal:12/camera.half, aspect:camera.aspect, garden:true, offset:0 });
     },
     destroy() {
+      if(rainBatch)release(rainBatch);
+      if(snowBatch)release(snowBatch);
+      life.clear();
       simulation.clear();
       gl.deleteProgram(program);
       gl.getExtension('WEBGL_lose_context')?.loseContext();

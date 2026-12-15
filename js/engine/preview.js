@@ -1,3 +1,7 @@
+import { climate, travel, tick } from '../cinema/environment.js';
+import { composite } from '../cinema/composite.js';
+import { createWorld,guests,update } from '../life/ecosystem.js';
+import { spawn } from '../life/flight.js';
 import { createWebGPU } from './webgpu.js';
 import { createRenderer } from './renderer.js';
 import { gardenCamera } from './garden-pass.js';
@@ -26,6 +30,16 @@ function getSurface() {
 
 export function previewScene(source, ready, fail) {
   const assets = new Map();
+  const world=createWorld();
+  if(source.flight){
+    world.elapsed=source.flight.elapsed;
+    world.time=source.flight.time;
+    world.agents=source.flight.agents.map(a=>({
+      ...spawn(a.id,a.seed),...a,
+      target:a.targetIndex<0?null:{key:source.items[a.targetIndex].matrix,j:a.site},
+      donor:source.items[a.donorIndex]?.matrix,last:source.items[a.lastIndex]?.matrix
+    }));
+  }
   const owners = source.items ?? [source, source.transition].filter(Boolean);
   const queue = [...new Set(owners.map(item => item.flower.id))];
   const worker = new Worker(new URL('../generate-worker.js', import.meta.url), { type: 'module' });
@@ -38,8 +52,9 @@ export function previewScene(source, ready, fail) {
     worker.terminate();
     for (const scene of assets.values()) engine.dispose(scene);
     assets.clear();
+    engine?.life.clear();
     engine?.simulation.clear();
-    if (gpu) engine?.destroy();
+    if (gpu || source.recording) engine?.destroy();
     if (surface) surface.width = surface.height = 1;
   }
 
@@ -65,6 +80,10 @@ export function previewScene(source, ready, fail) {
         surface = staging;
         engine = createWebGPU(surface, gpu, true);
         if (navigator.deviceMemory <= 4 || matchMedia('(pointer: coarse)').matches) engine.tileLimit = 1350;
+      }
+      if(!engine&&source.recording){
+        surface=document.createElement('canvas');
+        engine=createRenderer(surface,true);
       }
       if (!engine) ({ renderer: engine, canvas: surface } = getSurface());
       if (geometry) {
@@ -93,12 +112,15 @@ export function previewScene(source, ready, fail) {
     const ctx = canvas.getContext('2d');
     if (!ctx || ctx.isContextLost?.()) throw new Error('Image allocation failed. Choose a smaller resolution.');
     ctx.clearRect(0, 0, width, height);
-    const { yaw, pitch, zoom, x, y, brightness, density } = camera;
+    engine.environment=source.environment;
+    const path=travel(source.environment,source.extras?.find(p=>p.fore!=null));
+    const {x,y,brightness,density}=camera;
+    const yaw=camera.yaw+path.yaw,pitch=camera.pitch+path.pitch,zoom=camera.zoom*path.zoom;
     const adjust = settings => ({ ...settings, zoom: settings.zoom * zoom, density: density ?? settings.density });
     let draw;
     if (source.items) {
       const view = gardenCamera(width / height, source.yaw + yaw, source.pitch + pitch, source.zoom * zoom);
-      Object.assign(view, { height, density });
+      Object.assign(view, { height, density, extras:source.extras });
       draw = () => engine.drawGarden(source.items, view, source.time);
     } else {
       const target = source.transition;
@@ -128,6 +150,7 @@ export function previewScene(source, ready, fail) {
       }
     }
     engine.check();
+    composite(ctx,source.environment,source.sky!==false);
     if (!gpu) return ctx;
     resize(output, width, height);
     const visible = output.getContext('2d');
@@ -137,12 +160,36 @@ export function previewScene(source, ready, fail) {
     return visible;
   }
 
-  function advance(dt) {
-    if (!engine?.simulation.enabled) return;
-    const items = source.items ?? [{ scene:source.scene, flower:source.flower, ...source.settings }];
-    engine.simulation.advance(dt,engine.simulation.config,items,source.time,null,0,source.transition?.progress);
+  function visiting(){
+    return source.ecosystem && !source.ecosystem.enabled && source.environment?.enabled && source.environment.visitors;
   }
-  return { render, close, advance };
+  function advance(dt) {
+    if(!engine)return;
+    const eco=source.ecosystem;
+    tick(source.environment,dt,eco?.enabled?(eco.paused?0:eco.speed):1);
+    const config=climate(source.environment,source.physics??engine.simulation.config);
+    const simulate=(items,shed=1)=>engine.simulation.advance(dt,config&&shed!==1?{...config,petals:config.petals*shed}:config,
+      items,source.time,null,0,source.transition?.progress);
+    if(eco?.enabled){
+      const plants=source.items.map(p=>({...p,bloom:p.baseBloom??p.bloom}));
+      source.items=update(world,eco,plants,dt,engine,source.time,simulate);
+      source.extras=world.extras;
+    }else {
+      simulate(source.items??[{scene:source.scene,flower:source.flower,...source.settings}]);
+      if(visiting()){
+        update(world,guests,source.items,dt,engine,source.time,()=>{});
+        source.extras=world.extras;
+      }else if(eco)source.extras=[];
+    }
+  }
+  return {render,close,advance,get simulation(){return engine?.simulation;},
+    snapshot(){
+      if(!source.ecosystem?.enabled&&!visiting())return;
+      const index=key=>source.items.findIndex(i=>i.matrix===key);
+      const agents=world.agents.map(({rand,rnd,target,last,donor,...a})=>({...a,
+        targetIndex:index(target?.key),site:target?.j,lastIndex:index(last),donorIndex:index(donor)}));
+      return {agents,elapsed:world.elapsed,time:world.time};
+    }};
 }
 
 export function defaultCamera() {

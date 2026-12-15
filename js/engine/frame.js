@@ -34,7 +34,7 @@ export function flowerFrame(width, height, view, settings, transition) {
   const zoom = mix(settings.zoom ?? 1, next.zoom ?? 1);
   const wind = (s, axis) => (s.wind ?? 0) * axis((s.direction ?? 0) * Math.PI / 180);
   return {
-    aspect, to, next, progress, swing: field('swing', 0), breeze: field('breeze', 1),
+    aspect, to, next, progress, signal: field('signal', 0), swing: field('swing', 0), breeze: field('breeze', 1),
     wind: [mix(wind(settings, Math.cos), wind(next, Math.cos)),
       mix(wind(settings, Math.sin), wind(next, Math.sin)), mix(view.swing ? 1 : 0, to.swing ? 1 : 0)],
     focal: zoom * Math.min(6 / field('halfHeight', 2), 6 * aspect / field('halfWidth', 1.8)),

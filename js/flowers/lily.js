@@ -17,7 +17,7 @@ export const lily = {
   generate,
 };
 
-function generate({ rand, rnd, point, line, fiber, petals, emerge, endPart, lateThreads, pollen }) {
+function generate({ foliage, rand, rnd, point, line, fiber, petals, emerge, endPart, lateThreads, pollen }) {
   // Keep sampling in the original order so this seed reproduces lily.html.
   const surfSamples = [];
 
@@ -32,6 +32,7 @@ function generate({ rand, rnd, point, line, fiber, petals, emerge, endPart, late
         return fr.pt([r * Math.cos(angle), r * Math.sin(angle), o.L * 0.81 * u]);
       });
     }
+    if (mode === 'leaf') foliage(fr.pt([0,0,0]));
     const S = petalSurface(o);
     const spots = [];
     const spotCount = mode === 'leaf' ? 0 : mode === 'lily' ? 110 : 40;
@@ -93,6 +94,7 @@ function generate({ rand, rnd, point, line, fiber, petals, emerge, endPart, late
       const tip = mode === 'leaf' ? [0.7, 0.8, 0.55] : [1, 0.95, 0.96];
       fiber(W, V, base, tip, u, v);
     }
+    foliage();
     endPart();
   }
 

@@ -1,8 +1,10 @@
-import { botany } from './botanical-records.js';
+import { butterflies, byId } from './life/butterflies.js';
+import { botany as plants } from './botanical-records.js';
 import { defaultCamera, previewScene } from './engine/preview.js';
 import { clamp } from './engine/math.js';
 import { swatches } from './selector.js';
 
+const botany={...plants,...byId};
 const get = id => document.getElementById(id);
 const book = get('book'), canvas = get('specimen'), area = get('specimen-area');
 const picker = get('book-picker'), search = get('book-search'), list = get('book-list');
@@ -19,7 +21,7 @@ function describe(entry) {
   get('latin').textContent = entry.scientific;
   get('family').textContent = entry.family;
   get('traits').textContent = entry.traits;
-  const fields = [
+  const fields = entry.insect ? [['Range',entry.native],['Habitat',entry.habitat],['Adult diet',entry.food],['Field note',entry.fact],['Model','Stylised dorsal study. Wing patterns and flight are illustrative.']] : [
     ['Native range', entry.native], ['Flowering season', entry.season],
     ['Colours', entry.colours], ['Cultural symbolism', entry.symbolism], ['Field note', entry.fact],
   ];
@@ -36,7 +38,7 @@ function describe(entry) {
 }
 
 export function openBook(source, done, catalog) {
-  const flowers = catalog.filter(flower => botany[flower.id]);
+  const flowers = catalog.filter(flower => botany[flower.id]).concat(butterflies);
   let painting, openId, blooming = false;
   let current, scene, model, camera, raf, last, drag, ready;
   let paused = source.paused || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -55,7 +57,12 @@ export function openBook(source, done, catalog) {
     if (!paused && last) {
       const dt = Math.min((now - last) / 1000, 0.08);
       model.time += dt;
-      if (blooming) {
+      if(model.extras){
+        const p=model.extras[0],t=model.time;
+        p.fore=.21+.73*Math.sin(t*4-1.7);p.hind=.18+.62*Math.sin(t*4-1.95);
+        p.x=blooming?.91*Math.sin(t*1.2):0;p.y=blooming?.51*Math.sin(t*2.15):0;
+        p.rz=blooming?-34*Math.cos(t*1.2):0;
+      }else if (blooming) {
         model.settings.bloom = Math.min(1, model.settings.bloom + dt / 6.5);
         if (model.settings.bloom === 1) blooming = false;
       }
@@ -95,6 +102,9 @@ export function openBook(source, done, catalog) {
     status.textContent = 'Growing ' + flower.name.toLowerCase() + '…';
     camera = defaultCamera();
     model = { gpu: source.gpu, flower, settings: { zoom: 0.89, density: 1 }, x: 0, y: 0, orbit: 0, time: 0 };
+    get('model-bloom').textContent=flower.insect?'Fly':'Bloom';
+    get('model-studio').textContent=flower.insect?'Add to garden':'Open in Studio';
+    if(flower.insect)model={gpu:source.gpu,items:[],time:0,yaw:0,pitch:0,zoom:1,extras:[{id:flower.id,study:true,size:2.54}]};
     scene = previewScene(model, () => { ready = true; schedule(); }, fail);
   }
 
@@ -112,7 +122,8 @@ export function openBook(source, done, catalog) {
     picker.add(new Option(entry.common, id));
     const row = document.createElement('button');
     row.value = id;
-    row.style.setProperty('--petal', swatches[id]);
+    row.style.setProperty('--petal', entry.colour??swatches[id]);
+    if(id==='morpho')row.className='collection';
     row.append(element('strong', entry.common), element('i', entry.scientific));
     row.dataset.search = [name, entry.common, entry.scientific, entry.family].join(' ').toLowerCase();
     row.onclick = () => show(index);
@@ -130,8 +141,14 @@ export function openBook(source, done, catalog) {
   get('prev-plant').onclick = () => show(current - 1);
   get('next-plant').onclick = () => show(current + 1);
   get('model-bloom').onclick = () => {
-    model.settings.bloom = 0;
-    blooming = true;
+    if(model.extras){
+      blooming=!blooming;
+      model.extras[0].size=blooming?1.31:2.54;
+      get('model-bloom').textContent=blooming?'Perch':'Fly';
+    }else{
+      model.settings.bloom = 0;
+      blooming = true;
+    }
     last = 0;
     paused = false;
     pause.textContent = 'Pause';
@@ -183,7 +200,8 @@ export function openBook(source, done, catalog) {
     scene?.close();
     canvas.width = canvas.height = 1;
     done();
-    if (openId) source.openPlant(openId);
+    if(byId[openId])source.addButterfly(openId);
+    else if (openId) source.openPlant(openId);
   };
   book.showModal();
   const id = source.focus ?? source.flower?.id;

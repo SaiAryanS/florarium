@@ -1,3 +1,4 @@
+import { lightCode, precipitation } from '../cinema/light.js';
 export const vertexShader = `
 #ifdef PRINT
 uniform vec4 uCrop;
@@ -24,7 +25,7 @@ uniform bool uGarden;
 uniform mat4 uModel;
 uniform vec4 uPick;
 uniform float uT, uF, uAsp, uOffset, uPs, uAlpha, uBias, uHair;
-uniform float uSwing, uBreeze;
+uniform float uSwing, uBreeze, uSignal;
 varying vec4 vC;
 
 vec3 flow(vec3 p, float t) {
@@ -60,8 +61,28 @@ vec3 unfold(vec3 p, vec4 bud, vec3 arc, float bloom) {
   return mix(bud.yzw, p, k) + 4.0 * k * (1.0 - k) * arc;
 }
 
+uniform vec4 sun, warmth, neon, atmosphere;
+uniform vec4 uStorm;
+${lightCode(false)}
 void main() {
-  float s = aInk.w, tip = uProgress > 0.0 ? 0.0 : aLink.w;
+  if(uStorm.x > 0.0) {
+    vec4 seed=vec4(aPos,aInk.w);
+    float rain=uStorm.x-1.0, wind=uStorm.y, turbulence=uStorm.z, height=uStorm.w, aspect=uAsp;
+    ${precipitation(false)}
+    gl_Position=vec4(xy,0.31-seed.z*0.6,1.0);
+    gl_PointSize=radius;
+    vC=vec4(c,alpha);
+    #ifdef PRINT
+      gl_Position.xy=xy*uCrop.xy+uCrop.zw;
+      vC.rgb*=uBrightness;
+    #endif
+    return;
+  }
+  // Garden insect batches reuse the four otherwise idle morph attributes.
+  bool instanced = uGarden && uModel[0].w < -1.5;
+  mat4 model = uModel;
+  if (instanced) model = mat4(aLink, bBud, bArc, vec4(bPos, 1.0));
+  float s = aInk.w, tip = uProgress > 0.0 || instanced ? 0.0 : aLink.w;
   float rank = aArc.w;
   vec3 p = unfold(aPos, aBud, aArc.xyz, uBloom);
   vec3 ink = pigment(aInk.rgb, aBud.x, uTint, uBloom);
@@ -70,6 +91,37 @@ void main() {
   float size = uPs;
   float visibility = step(fract(s * 239.27), uDensity);
   if (rank > 0.0 && rank <= uWeather.y) visibility = 0.0;
+  // Garden-only instance data. Zero bypasses all developmental effects.
+  float mode = model[0].w;
+  if (uGarden && mode < 0.0) {
+    if (aBud.y > 0.0) {
+      float angle = mix(model[1].w,model[2].w,aBud.y-1.0);
+      p.xz = turn(angle*sign(p.x)) * p.xz;
+      if (ink.b > ink.r) ink *= vec3(0.84+0.27*sin(angle),0.84+0.28*cos(angle),1.05);
+      if (uTint.a > 0.0) ink = pigment(ink,1.0,uTint,1.0);
+    }
+  }
+  if (uGarden && mode > 0.0) {
+    float agePlant = mode-1.0;
+    float onset = uModel[1].w;
+    if (rank < 0.0) {
+      float birth = fract(-rank);
+      float development = smoothstep(birth,birth+0.145,agePlant);
+      if (agePlant < birth) visibility = 0.0;
+      if (rank <= -2.0) {
+        p = mix(aBud.yzw,p,development);
+        p.y += 0.27*sin(3.14159*development)*length(p-aBud.yzw);
+        ink = mix(ink,vec3(0.88,0.34,0.06)*ink.g,uModel[2].w);
+      }
+      ink *= mix(vec3(1.3,1.14,0.67),vec3(1.0),development);
+    } else if (agePlant < onset+0.1) {
+      float expansion = smoothstep(onset,onset+0.1,agePlant);
+      if (s >= expansion || uAlpha < 1.0) visibility = 0.0;
+      p -= (1.0-expansion)*aArc.xyz;
+      ink = mix(vec3(0.22,0.38,0.09),ink,expansion);
+      size *= expansion;
+    }
+  }
   if (uProgress > 0.0) {
     // Stagger the release along a slow travelling wave. At both ends
     // the cloud radius and its derivative vanish.
@@ -159,11 +211,13 @@ void main() {
     p = mix(rest, p, smoothstep(0.0, 0.14, reach));
     p += uWeather.z * reach * reach * (uBend.xyz + ripple);
   }
-  if (uGarden) p = 0.5 * (uModel * vec4(p, 1.0)).xyz;
+  if (uGarden) p = 0.5 * (model * vec4(p, 1.0)).xyz;
   vec3 q = uR * p;
   float w = 6.0 - q.z;
   gl_Position = vec4(q.x*uF/uAsp, (q.y + uOffset)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = size * 6.0 / w;
+  float tissue = uGarden && mode < 0.0 ? aBud.y : aBud.x;
+  ink=illuminate(ink,q,aPos,tissue,s,uSignal,sun,warmth,neon,atmosphere);
   vC = vec4(ink, opacity * (1.0 - 0.45*tip));
   #ifdef PRINT
   gl_Position.xy = gl_Position.xy * uCrop.xy + uCrop.zw * gl_Position.w;

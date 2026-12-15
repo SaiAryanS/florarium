@@ -1,3 +1,4 @@
+import { climate } from '../cinema/environment.js';
 import { configuration, defaults, choices, presets, ranges } from './settings.js';
 import { clamp } from '../engine/math.js';
 
@@ -8,7 +9,7 @@ function load(mode) {
   catch { return configuration(); }
 }
 
-export function physicsPanel(engine, requestDraw, notice) {
+export function physicsPanel(engine, requestDraw, notice, environment=()=>null) {
   const profiles = { flower:load('flower'), garden:load('garden') };
   let mode = 'flower', current = profiles.flower, pointer, active, timer;
   const panel = document.createElement('details');
@@ -198,13 +199,14 @@ export function physicsPanel(engine, requestDraw, notice) {
       exit.click();
       return true;
     },
-    update(dt,items,time,pixels,morph) {
+    update(dt,items,time,pixels,morph,shed=1) {
       if (pointer) {
         const decay = Math.exp(-dt*6);
         pointer.dx *= decay;
         pointer.dy *= decay;
       }
-      engine().simulation.advance(dt,current,items,time,pointer,pixels,morph);
+      const params=climate(environment(),current);
+      engine().simulation.advance(dt,shed===1?params:{...params,petals:params.petals*shed},items,time,pointer,pixels,morph);
     },
   };
 }

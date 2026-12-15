@@ -61,7 +61,7 @@ export function generateFlower(flower, seed = flower.seed, organs) {
   const points = new Vertices(STRIDE, flower.pointCapacity ?? 16384);
   const lines = new Vertices(STRIDE, 4096);
   const blades = [], sites = [];
-  let blade;
+  let blade, leafRoot, hinge=0, birth;
   const cursor = () => [points.used, lines.used, fibers?.used ?? 0];
   let fibers, falling, tag = 0, pivot, fold, initial;
   // The shader reads 0 for static tissue, ±1 for petals/emerging organs,
@@ -78,7 +78,10 @@ export function generateFlower(flower, seed = flower.seed, organs) {
     initial = scale;
   }
   function emit(batch, p, c, phase, u, v, vector, tip) {
-    if (fold && u !== undefined) {
+    if (leafRoot || hinge || birth !== undefined) {
+      batch.push(p,c,phase,0,leafRoot ?? [hinge,0,0],null,vector,tip);
+      batch.data[batch.used-batch.stride+14]=leafRoot ? -2 : birth===undefined ? 0 : -1-birth;
+    } else if (fold && u !== undefined) {
       batch.push(p, c, phase, tag, fold(u, v), pivot, vector, tip);
     } else if (tag < 0 && tag > -2) {
       batch.push(p, c, phase, tag, initial ? mix3(pivot, p, initial) : pivot, null, vector, tip);
@@ -89,6 +92,9 @@ export function generateFlower(flower, seed = flower.seed, organs) {
   }
   flower.generate({
     rand, rnd,
+    foliage(root) { leafRoot=root; },
+    hinge(index) { hinge=index; },
+    birth(time) { birth=time; },
     pollen(position) {
       if (organs) sites.push({ position, origin: tag < 0 ? pivot : position, delay: tag < 0 ? -tag - 1 : 0 });
     },

@@ -51,7 +51,7 @@ export function createGardenPass(gl, u, drawBatch, setTint, motion) {
     gl.uniform1f(u.F, 12 / camera.half);
     gl.uniform1f(u.Offset, 0);
     gl.uniform1f(u.Progress, 0);
-    const { fraction, size } = gardenFrame(items.length, camera, gl.drawingBufferHeight);
+    const { fraction, size } = gardenFrame(items.filter(item=>!item.extra).length, camera, gl.drawingBufferHeight);
     // Draw opaque grains of every instance before any translucent details.
     for (let pass = 0; pass < 2; pass++) {
       gl.uniform1f(u.Density, pass ? 1 : (camera.density ?? 1));
@@ -68,6 +68,7 @@ export function createGardenPass(gl, u, drawBatch, setTint, motion) {
         gl.uniformMatrix4fv(u.Model, false, matrix);
         gl.uniform1f(u.T, time);
         gl.uniform1f(u.Hair, 1 + 0.45 * Math.sin(time * 0.55));
+        gl.uniform1f(u.Signal, view.signal ?? 0);
         gl.uniform1f(u.Swing, view.swing ?? 0);
         gl.uniform1f(u.Breeze, view.breeze ?? 1);
         gl.uniform3f(u.Wind, 0, 0, 0);
@@ -79,10 +80,10 @@ export function createGardenPass(gl, u, drawBatch, setTint, motion) {
         }
         gl.uniform1f(u.Ps, size(view, scale));
         if (!pass) {
-          drawBatch(scene.points, gl.POINTS, 1, 0, false, Math.ceil(scene.points.count * fraction));
+          drawBatch(scene.points, gl.POINTS, 1, 0, false, Math.ceil(scene.points.count * (item.extra ? 1 : fraction)), item.batch);
           if (!advanced && bloom >= 1) drawBatch(scene.falling, gl.POINTS, 1, 0, true);
         } else {
-          drawBatch(scene.lines, gl.LINES, view.lineAlpha ?? 0.2, 0);
+          drawBatch(scene.lines, gl.LINES, view.lineAlpha ?? 0.2, 0, false, scene.lines.count, item.batch);
           drawBatch(scene.fibers, gl.LINES, view.fiberAlpha ?? 0.7, 0.004, true);
         }
       }

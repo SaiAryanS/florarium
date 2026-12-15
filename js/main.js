@@ -1,3 +1,8 @@
+import { openTour, welcome } from './cinema/showcase.js';
+import { setupEnvironment } from './cinema/editor.js';
+import { tick, travel, environment } from './cinema/environment.js';
+import { present } from './cinema/composite.js';
+import { openGrowth } from './life/studio.js';
 import { createEngine, preference } from './engine/backend.js';
 import { physicsPanel } from './physics/panel.js';
 import { sharing } from './compositions.js';
@@ -24,7 +29,7 @@ let diagnostics, renderer, worker, scene, visible, selected, selector;
 let cinematic = false, restoreStudio = false, cycleTime = 0, cameraTime = 0, cameraWeight = 0;
 let generating = false, garden, inGarden = false, restorePanel = false;
 let importedOrbit;
-let settings, studio, physics, transition, orbit = 0;
+let sky, settings, studio, physics, transition, orbit = 0;
 let paused = reduced.matches, time = 0, last = 0, pending = 0;
 
 function message(text = '') {
@@ -67,12 +72,23 @@ function draw(now) {
     }
   }
 
+  const e=sky.current;
+  if(!paused){
+    tick(e,dt,inGarden?garden.rate:1);
+    if(e.enabled){
+      e.pressure=Math.min(1,Math.max(.4,(e.pressure??1)+(dt>.037?-.014:.002)));
+      sky.update();
+    }
+  }
+  renderer.active.environment=e;
+  const path=travel(e,inGarden?garden.focus:null);
   const pan = cameraWeight * 0.54 * Math.sin(cameraTime * 0.163);
   const tilt = cameraWeight * 0.62 * Math.sin(cameraTime * 0.19);
   cameraPan = pan;
   cameraTilt = tilt;
   if (inGarden) {
-    const populated = garden.draw(paused ? 0 : dt, pan, 0.16 * tilt);
+    const populated = garden.draw(paused ? 0 : dt, pan, 0.16 * tilt,path,e);
+    present(canvas,e);
     if (!paused && populated) requestDraw();
     return;
   }
@@ -84,7 +100,10 @@ function draw(now) {
   const yaw = transition ? Math.atan2(Math.sin(orbit), Math.cos(orbit)) * (1 - smooth(0, 1, transition.progress)) : orbit;
   cameraYaw = yaw + pan;
   physics.update(paused ? 0 : dt, [{ scene, flower:visible, ...settings }], time, canvas.width*canvas.height, transition?.progress);
-  renderer.draw(scene, visible.view, time, pointer.x, pointer.y + tilt, settings, yaw + pan, transition);
+  const framing=s=>path.zoom===1?s:{...s,zoom:(s.zoom??1)*path.zoom};
+  renderer.draw(scene, visible.view, time, pointer.x, pointer.y + tilt+path.pitch/.16, framing(settings), yaw + pan+path.yaw,
+    transition&&{...transition,settings:framing(transition.settings)});
+  present(canvas,e);
   const moving = Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.0001;
   if (!paused || moving) requestDraw();
 }
@@ -135,6 +154,7 @@ function switchMode(toGarden) {
     restorePanel = studio.active;
     if (restorePanel) studio.open(false);
   }
+  sky.switchTo(inGarden);
   physics.switchTo(inGarden);
   garden.setActive(inGarden);
   if (!inGarden) {
@@ -149,19 +169,33 @@ function switchMode(toGarden) {
 }
 
 function openView(open, catalog) {
-  if (viewing || !renderer || renderer.switching || (!inGarden && !visible)) return;
+  if (viewing || !renderer || renderer.switching || (!inGarden && !visible && open!==openTour)) return;
   selector.close(false);
-  const source = inGarden ? garden.snapshot(cameraPan, cameraTilt * 0.16) : {
+  const source = open===openTour?{}:inGarden ? garden.snapshot(cameraPan, cameraTilt * 0.16) : {
     name: transition ? visible.name + ' to ' + transition.flower.name : visible.name,
     replaying: studio.replaying, flower: visible, settings: { ...settings }, time, x: pointer.x, y: pointer.y + cameraTilt, orbit: cameraYaw,
     transition: transition && { flower: transition.flower, settings: { ...transition.settings },
       view: transition.view, progress: transition.progress },
   };
-  source.openPlant = id => {
+  source.addButterfly=id=>{switchMode(true);garden.addButterfly(id);};
+  source.addPlant=(id,age)=>{switchMode(true);garden.addPlant(id,age);};
+  source.openPlant = (id,mature=false) => {
     switchMode(false);
     selector.choose(id);
+    if(mature)studio.apply({bloom:1});
     studio.open(true);
   };
+  source.openScene=state=>{
+    diagnostics.show(false);
+    switchMode(state.mode==='garden');
+    sky.restore(state.environment,false);
+    physics.restore(state.physics,false);
+    if(inGarden)garden.restore(state,true,false);
+    else{selector.choose(state.id);studio.apply(state.settings);}
+    requestDraw();
+  };
+  source.environment=structuredClone(sky.current);
+  source.physics={...physics.config};
   source.paused = paused;
   source.gpu = renderer.active.gpu;
   if (open === openWallpaper && renderer.active.simulation.enabled) source.simulation = renderer.active.simulation;
@@ -183,18 +217,24 @@ function start() {
   worker = new Worker(new URL('./generate-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data: { catalog, id, geometry } }) => {
     if (catalog) {
-      selector = setupSelector(catalog, select, () => !inGarden && !viewing && document.getElementById('settings').hidden && !document.activeElement.closest('#physics select'));
+      selector = setupSelector(catalog, select, () => !inGarden && !viewing && !document.querySelector('dialog[open]') && document.getElementById('settings').hidden && !document.activeElement.closest('#physics select,#environment'));
       garden = createGarden(canvas, catalog, renderer, requestDraw, resize, diagnostics.notice, physics);
+      document.getElementById('showcase').disabled=false;
+      welcome(()=>openView(openTour,catalog));
+      const growth=document.getElementById('growth');
+      growth.disabled=false;
+      growth.onclick=()=>openView(openGrowth,catalog);
       encyclopedia.onclick = () => openView(openBook, catalog);
       wallpaper.onclick = () => openView(openWallpaper, catalog);
       document.querySelector('#garden-mode').disabled = false;
-      sharing(catalog, () => ({ physics:physics.config, ...(inGarden ? garden.serialize() : {
+      sharing(catalog, () => ({ environment:environment(sky.current),physics:physics.config, ...(inGarden ? garden.serialize() : {
         version: 3, mode: 'flower', id: selected.id, settings: selected.settings,
         orbit, x: pointer.x, y: pointer.y,
       }) }), (state, fromLink) => {
         diagnostics.show(false);
         if (cinematic) setCinema(false);
         switchMode(state.mode === 'garden');
+        sky.restore(state.environment,!fromLink);
         physics.restore(state.physics,!fromLink);
         if (inGarden) garden.restore(state, true, !fromLink);
         else {
@@ -244,6 +284,8 @@ function setCinema(active) {
   cinematic = active;
   cycleTime = 0;
   if (active) {
+    sky.show(false);
+    document.getElementById('welcome').hidden=true;
     diagnostics.show(false);
     selector?.close(false);
     restoreStudio = studio.active;
@@ -286,7 +328,7 @@ function attachCanvas(element) {
   canvas = element;
   physics.attach(element);
   garden?.attach(element);
-  if (viewing) document.querySelector('#book[open], #paper[open]')?.close();
+  if (viewing) document.querySelector('#book[open], #paper[open], #tour[open], #development[open]')?.close();
   element.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     if (element === canvas) renderer.recover('Graphics context lost.');
@@ -326,7 +368,8 @@ async function init() {
   document.querySelector('#garden-mode').onclick = () => switchMode(true);
   diagnostics = setupDiagnostics(() => renderer?.active, choice => renderer.use(choice));
   renderer = createEngine(canvas, attachCanvas, diagnostics.report);
-  physics = physicsPanel(() => renderer?.active, requestDraw, diagnostics.notice);
+  sky=setupEnvironment(requestDraw,()=>!paused);
+  physics = physicsPanel(() => renderer?.active, requestDraw, diagnostics.notice,()=>sky.current);
   const original = canvas;
   await renderer.use(preference());
   if (canvas === original) attachCanvas(canvas);
@@ -347,9 +390,13 @@ async function init() {
     resize();
   });
   window.addEventListener('keydown', event => {
-    if (event.target.closest('#settings, #preferences')) return;
-    if (viewing || event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('#settings, #preferences, #environment')) return;
+    if (viewing || event.target.closest('#ecosystem') || event.target.id === 'species' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
     if (event.target.closest('dialog[open]') || event.target.matches('#garden input')) return;
+    if(event.key==='Escape'&&!document.getElementById('environment').hidden)return sky.show(false);
+    if(event.key.toLowerCase()==='e'&&!cinematic&&!event.target.matches('input,select'))return document.getElementById('sky-toggle').click();
+    if(event.key===' '&&event.target.closest('#welcome, #sky-toggle, #showcase'))return;
     if (event.target.closest('#physics select') && event.key !== 'Escape') return;
     if (event.key.toLowerCase() === 'c' || (cinematic && event.key === 'Escape')) {
       setCinema(!cinematic);

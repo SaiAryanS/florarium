@@ -1,9 +1,12 @@
+import { lightCode } from '../cinema/light.js';
 import { samples, tiers } from './settings.js';
 
 const code = /* wgsl */ `
+${lightCode(true)}
 struct Frame {
   wind: vec4f, climate: vec4f, cursor: vec4f, ray: vec4f, brush: vec4f,
   tick: vec4f, rotation: mat3x3f, lens: vec4f, crop: vec4f, screen: vec4f, counts: vec4f,
+  sun:vec4f, warmth:vec4f, neon:vec4f, atmosphere:vec4f,
 }
 struct Particle {
   position: vec3f, age: f32,
@@ -104,7 +107,7 @@ struct Vertex { @builtin(position) clip: vec4f, @location(0) ink: vec4f }
   let corner = vec2f(f32(vertex&1u),f32(vertex>>1u))*2.-vec2f(1.);
   let size = max(1.,p.size*f.screen.z*6./w*select(1., f.counts.w, blade));
   return Vertex(vec4f(xy*f.crop.xy+f.crop.zw+corner*size/f.screen.xy, .5-.075*q.z, 1.),
-    vec4f(ink*f.screen.w, alpha));
+    vec4f(illuminate(ink,q,pos,-1.0,p.seed,0.0,f.sun,f.warmth,f.neon,f.atmosphere)*f.screen.w, alpha));
 }
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f { return v.ink; }
 `;
@@ -135,7 +138,7 @@ export function gpuDriver({ device, particles: { compute, draw } }, detail) {
     buffers.push(buffer);
     return buffer;
   }
-  const uniform = allocate(208,usage.UNIFORM), pool = allocate(capacity*80);
+  const uniform = allocate(272,usage.UNIFORM), pool = allocate(capacity*80);
   const ids = allocate(capacity*4), shapes = allocate(petals*samples*detail*32);
   const bind = (pipeline, list) => device.createBindGroup({
     layout:pipeline.getBindGroupLayout(0),
@@ -167,7 +170,7 @@ export function gpuDriver({ device, particles: { compute, draw } }, detail) {
       device.queue.submit([cmd.finish()]);
     },
     draw(pass, params, count) {
-      device.queue.writeBuffer(uniform,96,params.buffer,96,112);
+      device.queue.writeBuffer(uniform,96,params.buffer,96,176);
       pass.setPipeline(draw);
       pass.setBindGroup(0,render);
       pass.draw(4,count);

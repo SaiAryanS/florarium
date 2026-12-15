@@ -1,3 +1,6 @@
+import { createWorld,guests,update as animateVisitors } from './life/ecosystem.js';
+import { ecosystemPanel } from './life/panel.js';
+import { prepare } from './life/render.js';
 import { gardenCamera, updateModel } from './engine/garden-pass.js';
 import { bouquets, composition, gardenKey } from './compositions.js';
 import { clamp } from './engine/math.js';
@@ -20,11 +23,23 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   let yaw = 0, pitch = 0, zoom = 1, seconds = 0;
   const undo = [], redo = [];
   let previous, group, loading = false, storageWarning = false;
+  const eco=ecosystemPanel({
+    plants:instances,selected:()=>selected,resize,
+    change(key){record(key);requestDraw();},
+    apply(data){
+      const state=composition(data,catalog);
+      restore(state);
+      physics.restore(state.physics,true);
+    }
+  });
   function serialize() {
     return {
       version: 3, mode: 'garden', selected: instances.indexOf(selected), yaw, pitch, zoom,
-      items: instances.map(({ flower, name, x, y, z, rx, ry, rz, scale, colour, bloom, phase }) =>
-        ({ id: flower.id, name, x, y, z, rx, ry, rz, scale, colour, bloom, phase })),
+      ecosystem:eco.settings,
+      items:instances.map(p=>{
+        const {flower,name,x,y,z,rx,ry,rz,scale,colour,bloom,phase,growing}=p;
+        return {id:flower.id,name,x,y,z,rx,ry,rz,scale,colour,bloom,phase,growing,age:eco.age(p)};
+      }),
     };
   }
   function record(key, save = true, persist = true) {
@@ -60,6 +75,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
       if (name) values.name = name;
       add(flower, values);
     }
+    eco.restore(state.ecosystem);
     select(instances[state.selected] ?? instances.at(-1));
     loading = false;
     sync();
@@ -164,6 +180,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   function select(item) {
     selected?.row.setAttribute('aria-pressed', false);
     selected = item;
+    eco.refresh();
     if (!loading && previous) {
       group = null;
       if (previous.items.length === instances.length) previous.selected = instances.indexOf(selected);
@@ -221,7 +238,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
     const item = {
       flower, scene: assets.get(flower.id), matrix: new Float32Array(16),
       row, phase: (++serial * 1.78) % 8, name: flower.name,
-      rx: 0, ry: 0, rz: 0, bloom: 1, colour: null,
+      age:1, growing:false, rx: 0, ry: 0, rz: 0, bloom: 1, colour: null,
       ...values,
     };
     const base = item.name;
@@ -252,7 +269,7 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
   find('layers').onclick = () => showPanel(panel.hidden);
   find('duplicate').onclick = () => {
     const { flower, name, x, y, z, rx, ry, rz, scale, bloom, colour } = selected;
-    add(flower, { name, x: +(x + (x > 2.5 ? -0.7 : 0.7)).toFixed(2), y, z, rx, ry, rz, scale, bloom, colour });
+    add(flower, { age:eco.age(selected),growing:selected.growing,name, x: +(x + (x > 2.5 ? -0.7 : 0.7)).toFixed(2), y, z, rx, ry, rz, scale, bloom, colour });
   };
   find('remove').onclick = () => {
     const i = instances.indexOf(selected);
@@ -369,8 +386,10 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
       canvas.setPointerCapture(event.pointerId);
       let item;
       try {
-        item = await renderer.pickGarden(instances, camera, seconds,
+        const drawn=eco.items.map(prepare);
+        item = await renderer.pickGarden(drawn, camera, seconds,
           (event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height);
+        if(item)item=instances.find(p=>p.row===item.row);
       } catch { return; }
       if (element !== canvas || state.token !== pressNumber || !editing() || (item && !instances.includes(item))) return;
       state.item = item;
@@ -424,15 +443,24 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
       sync();
     } else {
       document.body.classList.remove('garden-open');
+      renderer.active.life?.clear();
+      renderer.active.stats.ecosystem=null;
       release();
     }
   }
 
-  function draw(dt, pan, tilt) {
+  let visitors;
+  function draw(dt, pan, tilt,path,e) {
+    if(eco.paused)dt=0;
     seconds += dt;
-    camera = gardenCamera(canvas.width / canvas.height, yaw + pan, pitch + tilt, zoom);
-    physics.update(dt, instances, seconds, canvas.width*canvas.height);
-    renderer.drawGarden(instances, camera, seconds);
+    camera = gardenCamera(canvas.width / canvas.height, yaw + pan+path.yaw, pitch + tilt+path.pitch, zoom*path.zoom);
+    eco.frame(dt,renderer.active,seconds,(items,shed)=>physics.update(dt,items,seconds,canvas.width*canvas.height,0,shed));
+    if(e.enabled&&e.visitors&&!eco.active){
+      visitors??=createWorld();
+      animateVisitors(visitors,guests,instances,dt,renderer.active,seconds,()=>{});
+    }else visitors=null;
+    camera.extras=visitors?.extras??eco.extras;
+    renderer.drawGarden(eco.items, camera, seconds);
     tag.hidden = !selected?.scene || !editing();
     if (!tag.hidden) {
       // Follow the local stem through rotations and scale changes.
@@ -442,15 +470,30 @@ export function createGarden(canvas, catalog, renderer, requestDraw, resize, mes
       tag.style.left = (p.x * canvas.clientWidth + canvas.offsetLeft) + 'px';
       tag.style.top = (p.y * canvas.clientHeight + canvas.offsetTop + 9) + 'px';
     }
-    return assets.size > 0;
+    return assets.size > 0 || camera.extras.length > 0;
   }
 
   return {
     draw, setActive, attach, serialize, restore,
+    get rate(){return eco.rate;},
+    get focus(){return camera?.extras?.find(p=>p.fore!=null);},
+    addButterfly(id){showPanel(true);find('ecosystem').open=true;eco.add(id);},
+    addPlant(id,age){
+      if(age<1)eco.enableGrowth();
+      add(catalog.find(f=>f.id===id),{...placement(),age,growing:age<1});
+      showPanel(true);
+    },
     snapshot(pan, tilt) {
-      const items = instances.map(({ flower, matrix, scale, bloom, colour, phase }) =>
-        ({ flower, matrix: matrix.slice(), scale, bloom, colour, phase }));
-      return { items, yaw: yaw + pan, pitch: pitch + tilt, zoom, time: seconds,
+      const items = eco.items.map(({ flower, matrix, scale, bloom, colour, phase,life },i) =>
+        ({flower,life, matrix:matrix.slice(),scale,bloom,colour,phase,age:eco.age(instances[i]),
+          baseBloom:instances[i].bloom,growing:instances[i].growing}));
+      const world=visitors??eco.world;
+      const agents=world.agents.map(({rand,rnd,target,last,donor,...agent})=>({
+        ...structuredClone(agent),
+        targetIndex:instances.findIndex(p=>p.matrix===target?.key),site:target?.j,
+        lastIndex:instances.findIndex(p=>p.matrix===last),donorIndex:instances.findIndex(p=>p.matrix===donor),
+      }));
+      return { items, flight:{agents,elapsed:world.elapsed,time:world.time},ecosystem:eco.settings, extras:structuredClone(camera?.extras??eco.extras), yaw: yaw + pan, pitch: pitch + tilt, zoom, time: seconds,
         name: ['Garden', ...instances.slice(0, 3).map(item => item.name)].join(' '),
         focus: selected?.flower.id ?? instances[0]?.flower.id };
     },

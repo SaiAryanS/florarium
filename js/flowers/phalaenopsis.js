@@ -74,9 +74,11 @@ export const phalaenopsis = {
         return add(root, [sign * reach * u, rise * Math.sin(Math.PI * 0.86 * u) - drop * u + w * (0.69 * v + v * v * 0.2),
           u * depth + w * v]);
       };
+      g.foliage(root);
       surface(g, 7850, blade, (u, v) => mix3([0.028, 0.19, 0.098], [0.26, 0.58, 0.17],
         0.48 * u + 0.31 * (1 - Math.abs(v)) + 0.19 * Math.cos(3 * v)), 0.61);
       stroke(g, t => blade(t, 0), [0.47, 0.65, 0.26], 32);
+      g.foliage();
     }
     const spray = [
       [0.35, [-1.19, 0.45, 0.1], [-0.51, 0.12, 1], 0.65, 0.28],

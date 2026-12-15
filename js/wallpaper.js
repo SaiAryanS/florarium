@@ -1,3 +1,5 @@
+import { record, formats } from './cinema/video.js';
+import { editor } from './cinema/editor.js';
 import { clamp } from './engine/math.js';
 import { defaultCamera, previewScene } from './engine/preview.js';
 import { finish } from './engine/finish.js';
@@ -51,13 +53,20 @@ function fileName(name) {
 
 export function openWallpaper(source, done) {
   const view = defaultCamera();
+  const env=get('paper-env');
+  env.replaceChildren();
+  const refresh=editor(env,()=>source.environment,()=>{
+    if(ready&&frozen&&source.items&&!source.ecosystem?.enabled)scene.advance(0);
+    background.value=source.environment.enabled?'environment':'black';
+    update(background);
+  },()=>!frozen);
   let ready = false, frozen = true, pan = false, drag, last = 0, raf = 0, timer;
   let painting, revision = 0;
   let exact = false, exporting = false, changed = false, sceneClosed = false;
   const scene = previewScene(source, () => { ready = true; schedule(true); }, fail);
 
   function fail(text) {
-    save.disabled = true;
+    save.disabled = film.disabled = true;
     message.textContent = text;
     message.hidden = false;
     setFrozen(true);
@@ -91,7 +100,7 @@ export function openWallpaper(source, done) {
           }
         }
       }
-      scene.advance(dt);
+      scene.advance(dt);refresh(true);
     }
     try {
       painting = paint(exact);
@@ -108,10 +117,11 @@ export function openWallpaper(source, done) {
     const w = width.valueAsNumber, h = height.valueAsNumber;
     const scale = atSize ? 1 : Math.min(1, 1350 / Math.max(w, h));
     const current = revision;
+    source.sky=background.value==='environment';
     const ctx = await scene.render(canvas, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), { ...view });
     if (!ctx || sceneClosed) return;
     finish(ctx, {
-      background: background.value, base: get('base').value, end: get('end').value,
+      background: background.value==='environment'?'black':background.value, base: get('base').value, end: get('end').value,
       bloom: get('light-bloom').checked, glow: get('glow').checked, vignette: get('vignette').checked,
     });
     if (ctx.isContextLost?.()) throw new Error('The image is too large for this browser. Try a smaller size.');
@@ -119,6 +129,7 @@ export function openWallpaper(source, done) {
     changed = false;
     message.hidden = true;
     save.disabled = exporting;
+    film.disabled=exporting||!types.options.length;
   }
 
   // Interactive motion uses a smaller projection. Once settled the preview
@@ -172,6 +183,8 @@ export function openWallpaper(source, done) {
       [width.value, height.value] = preset.value.split('x');
     }
     if (field === width || field === height) preset.value = 'custom';
+    const movie=get('video-size');
+    if(movie.value!==[width.value,height.value,get('video-fps').value].join('x'))movie.value='';
     const transparent = background.value === 'transparent';
     if (transparent) format.value = 'png';
     format.disabled = transparent;
@@ -188,9 +201,66 @@ export function openWallpaper(source, done) {
     if (![quality, format, get('guides'), get('device')].includes(field)) schedule();
   }
 
+  const film=get('record'),types=get('video-type'),report=get('video-info'),bar=get('video-progress');
+  const controls=get('paper-options');
+  let abort;
+  types.replaceChildren(...formats().map(([type,title])=>new Option(title,type)));
+  get('video-grow').parentElement.hidden=!source.items;
+  film.disabled=true;
+  report.textContent=types.options.length?'':'This browser does not offer a supported video encoder.';
+  get('video-fps').onchange=()=>get('video-size').value='';
+  get('video-size').onchange=e=>{
+    if(!e.target.value)return;
+    const [w,h,fps]=e.target.value.split('x');
+    width.value=w;height.value=h;get('video-fps').value=fps;
+    update(width);
+  };
+  get('cancel-film').onclick=()=>abort?.abort();
+  film.onclick=async()=>{
+    if(exporting||!ready||!valid())return;
+    const options={type:types.value,width:+width.value,height:+height.value,seconds:+get('video-duration').value,
+      fps:+get('video-fps').value,quality:+get('video-quality').value,speed:+get('video-speed').value,
+      loop:get('video-loop').checked,grow:get('video-grow').checked};
+    if(background.value==='transparent'){report.textContent='Select an opaque video background.';return;}
+    abort=new AbortController();
+    exporting=controls.inert=get('artboard').inert=film.disabled=save.disabled=true;
+    bar.hidden=false;bar.firstElementChild.value=0;
+    report.textContent='Preparing '+options.seconds+' s clip…';
+    clearTimeout(timer);cancelAnimationFrame(raf);raf=0;
+    try{
+      await painting;
+      if(sceneClosed)return;
+      source.sky=background.value==='environment';
+      const start=performance.now();
+      const blob=await record(source,scene,{...view},{
+        background:source.sky?'black':background.value,base:get('base').value,end:get('end').value,
+        bloom:get('light-bloom').checked,glow:get('glow').checked,vignette:get('vignette').checked,
+      },options,f=>{
+        if(sceneClosed)return;
+        bar.firstElementChild.value=f;
+        const eta=Math.ceil((performance.now()-start)/1000*(1-f)/f);
+        report.textContent=Math.round(100*f)+'% · '+(eta?'about '+eta+' s left':'finishing…');
+      },abort.signal);
+      if(sceneClosed)return;
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download=fileName(source.name).replace(/\.[^.]+$/, '-'+options.fps+'fps.'+blob.type.split('/')[1]);
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      report.textContent='Saved '+options.seconds+' s · '+(blob.size/1048576).toFixed(1)+' MiB';
+    }catch(e){
+      if(!sceneClosed)report.textContent=abort.signal.aborted?'Recording cancelled.':'Video failed. '+e.message;
+    }finally{
+      if(!sceneClosed){
+        exporting=controls.inert=get('artboard').inert=film.disabled=save.disabled=false;
+        bar.hidden=true;last=0;
+        if(changed||!frozen)schedule(frozen);
+      }
+    }
+  };
+
   async function download() {
     if (!ready || !valid() || exporting || save.disabled) return;
-    exporting = save.disabled = true;
+    exporting = film.disabled = save.disabled = true;
     save.textContent = 'Preparing image…';
     clearTimeout(timer);
     cancelAnimationFrame(raf);
@@ -219,7 +289,7 @@ export function openWallpaper(source, done) {
         get('paper-options').inert = get('artboard').inert = false;
         exporting = false;
         save.textContent = 'Export wallpaper';
-        save.disabled = !valid();
+        save.disabled = !valid();film.disabled=!types.options.length;
         last = 0;
         if (changed || !frozen) schedule(frozen);
       }
@@ -229,12 +299,13 @@ export function openWallpaper(source, done) {
   get('paper-name').textContent = source.name;
   dialog.classList.remove('clean');
   get('paper-options').scrollTop = 0;
-  for (const input of dialog.querySelectorAll('input')) {
+  get('video-size').value='';
+  for (const input of dialog.querySelectorAll('input:not([data-env])')) {
     input.value = input.defaultValue;
     input.checked = false;
   }
   density.value = Math.round(100 * (source.settings?.density ?? 1));
-  background.value = 'black';
+  background.value = source.environment.enabled?'environment':'black';
   format.value = 'png';
   preset.selectedIndex = 0;
   save.disabled = true;
@@ -245,9 +316,10 @@ export function openWallpaper(source, done) {
   mode(false);
   dialog.showModal();
   update(preset);
-  get('paper-options').oninput = event => update(event.target);
+  get('paper-options').oninput = event => {if(!event.target.closest('.movie-box'))update(event.target);};
   get('swap').onclick = () => {
     [width.value, height.value] = [height.value, width.value];
+    get('video-size').value='';
     const size = width.value + 'x' + height.value;
     preset.value = [...preset.options].some(option => option.value === size) ? size : 'custom';
     schedule();
@@ -293,6 +365,7 @@ export function openWallpaper(source, done) {
     move(arrow[0] * 0.025, arrow[1] * 0.025, event.shiftKey);
   };
   dialog.onclose = () => {
+    abort?.abort();bar.hidden=true;
     get('paper-options').inert = get('artboard').inert = false;
     sceneClosed = true;
     cancelAnimationFrame(raf);

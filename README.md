@@ -1,8 +1,8 @@
-# Florarium v3.0 — The Living Garden
+# Florarium v3.4.0 — Cinematic Environments
 
-Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Open **Wallpaper Studio** to export either workspace, or browse all eleven interactive models in the **Botanical Encyclopedia**. Switch workspaces at the top of the page. Choose the **Florarium** wordmark to change renderers, see performance counters or share a composition. Garden edits and the engine preference persist locally when browser storage is available.
+Florarium draws eleven procedural flowers with coloured points and thin lines on black. **Flower Studio** lets you study one plant, unfold its buds and watch its grains drift into the next flower. **Garden Studio** lets you arrange independent plants in a shared 3D composition. Open **Wallpaper Studio** to export either workspace, or browse eleven plants and five butterflies in the **Botanical Encyclopedia**. Switch workspaces at the top of the page. Choose the **Florarium** wordmark to change renderers, see performance counters or share a composition. Garden edits and the engine preference persist locally when browser storage is available.
 
-Phase 3.2 adds optional environmental physics in both editors. Start with **Physics → Environment → Spring Breeze** to see the flowers flex, release pollen and drop individual petals. WebGL is still the default renderer. Select WebGPU under the Florarium wordmark to use native compute.
+[Phase 3.3](#phase-33-butterflies-and-growth) adds Growth Studio, butterflies and optional living gardens. Phase 3.2 adds optional environmental physics in both editors. Start with **Physics → Environment → Spring Breeze** to see the flowers flex, release pollen and drop individual petals. WebGL is still the default renderer. Select WebGPU under the Florarium wordmark to use native compute.
 
 ## Run locally
 
@@ -15,6 +15,107 @@ npx --yes http-server . -a 127.0.0.1 -p 8000 -c-1
 Open [Florarium](http://127.0.0.1:8000/) in a browser with WebGL and module worker support. Press `Ctrl+C` in the terminal to stop the server.
 
 Any static server that serves JavaScript modules will work. Browsers can block ES modules and workers when opening files directly with `file://`. There is no build step, framework, texture, external model or runtime network service.
+
+## Cinematic Environments
+
+![Midnight Sanctuary rendered by Florarium with three orchid varieties and butterflies](showcase.png)
+
+Choose **Showcase** or the triangular play icon for an eight-scene tour. It opens immediately and runs silently. Use the arrows or the scene list, pause, go fullscreen or hide the controls. Tap the image or press Escape to bring the controls back. Exit returns to your work. **Open in Studio** brings the example into the relevant editor. Save a JSON backup of work you want to keep before editing a new composition. Reduced motion starts playback paused.
+
+Press **?** for the field guide and shortcuts. The welcome card can be skipped for a visit or dismissed permanently on this browser. Storage restrictions may prevent remembering that choice.
+
+### Lighting, weather and camera
+
+Open the **sun** button or press **E**. Choose a preset, then expand a section to change it. **Original** restores the black background and bypasses the lighting and atmosphere passes. Flower and Garden keep separate settings. Growth and Wallpaper start with a copy and leave the main studio untouched.
+
+| Preset | What to look for |
+| --- | --- |
+| Golden Hour | Warm directional light and pollen in a slow orbit |
+| Midnight Sanctuary | Cool luminous edges and independent firefly flashes |
+| Monsoon Garden | Slanted rain, mist, stronger stem movement and low splashes |
+| Sakura Twilight | A violet horizon and drifting petals. Pair it with Cherry Blossom Drift |
+| Winter Silence | Slow snow, cool highlights and optional frost |
+| Orchid Dream | Magenta veins, fog and visiting butterflies |
+| Morning Meadow | A gentle flythrough in warm morning light |
+| Celestial Garden | Violet emission, a slow camera and floating lights |
+
+- **Time of day** lets you scrub a 24-hour clock or jump between eight landmarks. Cycle speed is measured in simulated hours per second. Pause time holds sunlight independently. Follow ecosystem speed couples the cycle to Living Garden speed and pause. Turn off Custom sky for automatic sky colours.
+- **Light & sky** controls exposure, ambient light, temperature, sun direction, rim and the two sky colours. **Finishing** controls glow, bloom and quality. Start with Auto. Try Low for slower devices.
+- **Weather & wind** sets rain, mist, snow or clear skies and the shared wind. With an environment active its wind takes priority. Enabled Advanced physics retains its pollen and shedding rates. Garden visitors supplies two butterflies when Living Garden is off. Presets leave the plants in your composition intact.
+- **Artistic glow** adjusts emission, pulse timing and fireflies. Bioluminescence is a visual interpretation. The plants shown here do not all emit light in nature.
+- **Cinematic camera** adds a repeating movement to manual framing. Choose Slow Orbit, Botanical Close-up, Garden Flythrough, Butterfly Observation, Cinematic Reveal or Static Wallpaper. At normal speed the path lasts 36 seconds. Adjust movement speed and radius, drag to reframe or return to Static Wallpaper for manual control. Large plants can extend past the frame in close-ups.
+
+The [environment module](js/cinema/environment.js) validates controls and smooths between daylight samples, including the wrap through midnight. [Shared shader expressions](js/cinema/light.js) generate the GLSL and WGSL lighting for plants, visitors and airborne particles. Local positions approximate surface directions. Species and point coordinates vary the emission pattern. Rain and snow reuse bounded seed buffers in the WebGPU projection compute pass and WebGL vertex path. Rain glints and frost are temporary highlights. There is no surface water solver or persistent accumulation.
+
+The [compositor](js/cinema/composite.js) draws the gradient behind premultiplied particles and adds moving mist, splashes and depth-weighted fireflies. Firefly paths sample the shared wind field. These atmospheric layers are screen-space effects with limited occlusion. Optional bloom and glow share a reduced-size image. A full wallpaper is assembled before these effects run, keeping tile boundaries out of the finished image.
+
+### Record a video
+
+1. Open **Wallpaper** from a flower or garden. Set an opaque background and use **Environment & camera** to choose a path, weather or day cycle. Play the preview to check movement, then freeze at your preferred starting point.
+2. Under **Video settings** choose 1080p at 30 or 60 fps, 1440p or 4K at 30 fps, portrait, ultrawide or the current size. Choose 24, 30 or 60 fps, a duration of 1–60 whole seconds, quality and playback speed. Garden recordings can grow from the beginning. Loop runs one camera cycle and blends the ending into frame one. Flight and particle trajectories can still change at the join.
+3. Choose a supported encoder and record. Stay on this tab. Progress includes an estimated time remaining. Cancel discards the clip. The silent download includes the scene, dimensions and requested frame rate in its filename. Desktop and phone animated wallpapers may require platform-specific playback software.
+
+[Recording](js/cinema/video.js) owns a separate renderer and clock. WebCodecs checks the actual configuration, advances at fixed output timestamps and writes VP9 or VP8 into a [video-only WebM](js/cinema/webm.js). Real-time MediaRecorder offers browser-supported H.264 MP4 or VP8 WebM and can skip frames under load. Codec availability depends on browser, operating system, device, secure context and resolution. If encoding fails, try 1080p30 or another listed format. Still image exports remain usable without video APIs.
+
+Use even dimensions up to 4096 pixels per side and 8,294,400 total pixels for video. A 192 MiB compressed-data cap, estimated-size check and encoder queue limit bound recording storage. Additional graphics and browser memory is required. Long or demanding recordings may need lower quality or shorter duration. Fixed timestamps do not guarantee byte-identical output across browsers.
+
+### Deployment and credits
+
+Serve this directory at the site root over HTTPS. In Vercel use the Other framework preset, the repository root, no build command and the root as the output directory. Keep the module and worker paths intact. Check that JavaScript is served with a JavaScript MIME type. The social preview is an actual 1200 × 630 Showcase frame. For crawlers requiring absolute image URLs, set the Open Graph image to the final public origin plus `/showcase.png`.
+
+Florarium grew from [Kenzamn’s Lily Point-Lines](https://github.com/Kenzamn/lily). The original [lily.html](lily.html) remains in the project. See [how the mathematics works](HOW_FLORARIUM_WORKS.md), [release history](CHANGELOG.md) and [measurements](BENCHMARKS.md).
+
+## Phase 3.3 Butterflies and growth
+
+For a quick tour, open **Garden Studio → Living Garden → Butterfly Sanctuary**. The preset replaces the current arrangement. Use Undo to recover the previous plants or save a JSON copy first. The regular garden starts with simulation off, including when opening an older file.
+
+### Growth Studio
+
+Choose the sprout icon, select a species and drag the timeline or choose a milestone. Play, pause and replay are independent of the main studio. Playback takes 28 seconds at 1×. Drag to orbit, use the wheel or Zoom slider to inspect details, and use Pan or Shift-drag to reposition. Roots and Ground show a cutaway with a sparse reference plane. The initial propagation structure remains visible before the shoot emerges. Cinema hides the interface until Escape or a tap. **Open mature flower** opens the fully bloomed plant in Flower Studio. **Add to garden** carries the current age into a new instance.
+
+These are compressed developmental studies. The starting point depends on the plant. Lily and spider lily start from bulbs, lotus from a rhizome, sunflower and butterfly pea from seed. The rose, cherry and wisteria studies use cuttings or a woody branch. The orchids start at a crown or division. Roots on woody fragments represent a simplified cutting study. The lotus ground plane suggests an aquatic substrate. The studies retain the organs available in each mature generator, including leafless scapes and flowering branches. They omit years of tree growth, seedling dependencies, habitat and climate.
+
+### Garden controls
+
+| Control | Behaviour |
+| --- | --- |
+| Living Garden | Enables development and butterfly rendering. Switching it off restores the underlying composition. |
+| Variety and Add | Adds one seeded butterfly per press. Mix varieties freely. Clear butterflies empties the flock. |
+| Autonomous flight and decorative pollination | Freeze flight independently or let butterflies wander without seeking flowers. The report counts visits and same-species transfers. |
+| Plant growth | Enables the garden clock for marked plants. With no plants marked, the first activation starts all plants at the beginning. |
+| Grow and age | In the selected flower inspector, set the plant's age and choose whether it advances. Synchronise ages applies the age slider to every plant. Repeat development restarts the model after a mature hold and closing phase. |
+| Seasons | Choose Spring, Summer, Autumn or Winter. Advance seasons blends the last part of each 32-second interval into the next season. |
+| Fine adjustments | Tune the population limit, simulation and flight speeds, activity, wing movement, size, tint, attraction and growth rate. Original restores species colours. |
+| Pause, Start and Reset | Stop or restart the garden clock. Reset returns to configured plant ages and seeded agents, clearing visit history. The global pause and Physics controls remain available. |
+| Florarium → Performance | Inspect active agents, submitted butterfly instances, behaviours, targets, visits, transfers, growing plants, CPU update time including physics, frame intervals and tracked buffer bytes. |
+
+The six editable starting points are **Butterfly Sanctuary** (mixed visitors), **Orchid Haven** (gentle drift), **Spring Awakening** (young plants), **Cherry Blossom Drift** (increased petal release), **Golden Meadow** (active visitors and pollen) and **Eternal Garden** (staggered development with automatic seasons). Presets also set the garden Physics environment. Physics settings persist separately from the garden undo history.
+
+**Artistic** keeps flowers broadly available. **Botanical** applies a more restrictive seasonal profile, including a spring peak for cherry, summer for lotus and sunflower, autumn for spider lily and broader windows for tropical orchids. Temperature, hemisphere, cultivar and local ecology are abstracted. Low seasonal weights suppress bloom, slow growth and approximate dormancy. The cycle also changes foliage colour, flight activity and the falling petal rate when Physics is enabled. Manual season changes apply immediately.
+
+### Butterfly collection
+
+The five insect studies follow the plants in **Encyclopedia**. Search by common name, scientific name or family. Rotate and zoom as for a plant, use Fly or Perch to change the animation, or choose Add to garden. The model shows stylised dorsal markings and combines selected features from both wing surfaces, especially the Common Jezebel.
+
+| Species | Visual reference |
+| --- | --- |
+| Blue Morpho | [Rainforest Alliance](https://www.rainforest-alliance.org/species/blue-morpho-butterfly/) and [University of Florida](https://ask.ifas.ufl.edu/publication/IN1101) |
+| Monarch | [US Fish and Wildlife Service](https://www.fws.gov/species/monarch-danaus-plexippus) |
+| Peacock Butterfly | [Woodland Trust](https://www.woodlandtrust.org.uk/trees-woods-and-wildlife/animals/butterflies/peacock) |
+| Common Jezebel | [Directorate of Forest Education, India](https://dfe.gov.in/uploads/documents/titli-the-dancing-wings-doon-publication-0106-2023.pdf#page=105) |
+| Lime Butterfly | [University of Florida](https://ask.ifas.ufl.edu/publication/IN786) and [Directorate of Forest Education, India](https://dfe.gov.in/uploads/documents/titli-the-dancing-wings-doon-publication-0106-2023.pdf#page=90) |
+
+### How the ecosystem works
+
+- [Butterflies](js/life/butterflies.js) samples independent forewing and hindwing surfaces. Radial coordinates control the margin, veins, spots and pigments. Ellipsoids and strokes form the body, legs and antennae. The shaders rotate paired hinges with a lag between forewing and hindwing. Morpho iridescence is a colour approximation.
+- [Flight](js/life/flight.js) runs seeded CPU steering in bounded steps of at most 1/60 second. A spatial grid limits separation checks. Agents use the Physics air field, approximate other open flower heads as obstacles and score up to six moving pollen sites per plant using distance, maturity, accessibility, illustrative preferences, recent visits and replenishing nectar. The original instance matrix identifies the target through edits. Removal invalidates it.
+- **Explore → Discover → Approach → Land → Feed → Collect → Depart → Explore**. A gold particle puff marks collection. A transfer requires a subsequent visit to a different plant of the same model species. Botanical mode excludes fruit-feeding Morphos from visits. The preference weights are artistic choices. Counts describe animation events only. They cannot establish fertilisation, fruit set, seed viability or new plants.
+- [Growth](js/life/growth.js) schedules stem samples and leaf attachments once in the garden worker. Negative ranks encode onset and tissue type. Positive ranks remain available for natural petal shedding. GLSL and WGSL progressively reveal branches, unfold leaves from their bases, develop the bud pigment and reuse the existing floral opening curves. [Ecosystem](js/life/ecosystem.js) applies the per-species seasonal weights and transient ages. The mature single-flower pass bypasses these controls.
+- [Rendering](js/life/render.js) caches geometry by species and detail, packs parameters into the otherwise unused matrix row on draw-only copies and shares the existing scene depth and camera. WebGPU batches copies through the plant projection pipeline. WebGL uses ANGLE instancing when available and individual draws otherwise. The upper limits are 50 and 24 agents respectively, with a lower active budget after sustained slow frames. Hidden tabs suspend animation. Reduced motion starts the studios paused.
+- **Wallpaper** copies the current plant poses, wing angles, positions and seasonal appearance alongside the isolated Physics snapshot. Live editing stays suspended during the modal. The wallpaper Play control advances the existing wind and particle preview while the captured ecosystem pose stays fixed. Every export tile uses the same pose.
+- **Links and JSON** save ages, growth flags, seeds, season settings and the configured flock. Local storage updates on edits. Reloading starts a new flight from the seed. Exact agent trajectories, elapsed seasonal phase, nectar, visits and GPU buffers remain transient. Use a wallpaper for a frozen picture.
+
+Run `node tests/life.mjs` for the seeded soak and compatibility checks. Inspect the [paired studies](tests/studies.html), then run the [browser tests and benchmark](tests/life.html?run). See [measurements and limits](BENCHMARKS.md#phase-33-living-garden).
 
 ## Rendering engine
 
@@ -31,6 +132,8 @@ Use HTTPS or a loopback origin for WebGPU. The browser, OS and graphics driver m
 **Performance** is collapsed by default. FPS and mean frame interval come from rendered animation frames in the main studio. Paused and idle periods show a dash. The panel counts submitted point instances before shader rejection, render draw calls, loaded plants and tracked buffer allocations. Buffer totals exclude textures, driver overhead, other contexts and browser memory. The WebGPU section lists reported adapter features and selected device limits.
 
 ### Sharing and local data
+
+The environment field stores lighting, weather, fireflies, the selected preset, camera path, phase and solar hour. The two local profiles use florarium.environment.flower and florarium.environment.garden and save on edits. Links capture the current clock. Camera easing, particle positions and flight history are transient.
 
 - **Copy link** puts the current studio configuration in a URL fragment. Anyone with the link can read it. Very large gardens are better shared as files.
 - **Save JSON** downloads the composition. **Open JSON** validates and restores it. The renderer preference stays local. Links and JSON represent an editable flower or garden, with animation clocks restarting on a fresh visit. For a frozen frame, use Wallpaper Studio.
@@ -267,6 +370,8 @@ Call `g.petals(center, delay, closed)` before sampling a petal. The `closed(u, v
 For direct use, call `generateFlower(flower, seed)`, pass the resulting batches to `renderer.upload()`, then call `renderer.draw(scene, flower.view, seconds, pointerX, pointerY)`. Pointer coordinates range from −1 to 1. Optional trailing arguments are the studio settings object, orbit angle in radians and a transition object containing the target `scene`, `view`, `settings` and normalized `progress`. Call `renderer.dispose(scene)` when replacing or discarding the plant.
 
 ## Benchmarks and validation
+
+Run the [combined environment benchmark](http://127.0.0.1:8000/tests/life.html?cinema) in a visible tab. Run `node tests/cinema.mjs` for timeline, loop and import checks and `node tests/life.mjs` for seeded flight and seasonal tests.
 
 Open [Physics checks and benchmark](http://127.0.0.1:8000/tests/physics.html) and choose **Start checks**. Keep the tab visible. Inspect the rendered gallery for both backends. The suite exercises all eleven species, natural shedding, rebloom, six presets, cursor forces, synthetic adaptive-quality intervals and 7,200 fixed steps. Only the test copies GPU storage back to check finite values and the speed bound. It times 100 frames after 20 warm-ups for each of seven workloads at 1280 × 720, then measures three warm 4K garden PNG exports and checks that playback leaves the live pool intact. Use [the extended run](http://127.0.0.1:8000/tests/physics.html?soak) for 108,000 steps, equivalent to 30 minutes of simulated time. A browser without WebGPU can run the WebGL portion. See [the physics measurements](BENCHMARKS.md#phase-32-environmental-physics).
 

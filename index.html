@@ -4,17 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <title>Florarium v3.0 — The Living Garden</title>
+  <title>Florarium 3.4.0 — Cinematic Environments</title>
+  <meta name="description" content="Grow a procedural flower, compose a living garden and export cinematic botanical wallpapers in your browser.">
+  <meta property="og:title" content="Florarium · The Living Garden">
+  <meta property="og:description" content="Eleven flowers, five butterflies and a changing sky, drawn from particles.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/showcase.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A butterfly garden of luminous orchids in Florarium at midnight">
+  <meta name="application-name" content="Florarium">
+  <meta name="version" content="3.4.0">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="bloom.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="garden.css">
   <link rel="stylesheet" href="views.css">
   <link rel="stylesheet" href="living.css">
+  <link rel="stylesheet" href="cinema.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <main>
     <canvas id="flower" role="img" aria-label="Procedural flower"></canvas>
+    <canvas id="atmosphere" aria-hidden="true" hidden></canvas>
     <header>
       <h1><button id="preferences" aria-controls="settings" aria-expanded="false" title="Rendering and sharing">
         <img src="bloom.svg" width="36" height="36" alt="">Florarium
@@ -29,6 +42,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-8C12 6 16 3 22 3c0 6-3 10-10 10Zm0 4C6 17 2 14 2 8c6 0 10 3 10 9Z"/></svg>
           Garden Studio
         </button>
+        <button id="growth" aria-label="Growth Studio" title="Growth Studio" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V11M3 4Q3 13 12 13Q12 4 3 4ZM12 10Q12 2 21 2Q21 10 12 10ZM5 21L12 16L19 21"/></svg>
+          <span>Growth Studio</span>
+        </button>
         <button id="wallpaper" title="Wallpaper Studio" aria-label="Wallpaper Studio" aria-haspopup="dialog" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 5-6 5 6"/></svg>
           <span>Wallpaper</span>
@@ -37,8 +54,14 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
           <span>Encyclopedia</span>
         </button>
+        <button id="showcase" aria-label="Showcase" aria-haspopup="dialog" title="Showcase" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l12 8-12 8z"/></svg><span>Showcase</span>
+        </button>
       </nav>
       <div class="controls">
+        <button id="sky-toggle" aria-controls="environment" aria-expanded="false" title="Environment Studio (E)" aria-label="Environment Studio">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+        </button>
         <button type="button" id="layers" aria-label="Garden objects" title="Garden objects" aria-expanded="true" aria-controls="garden-panel">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
         </button>
@@ -68,10 +91,15 @@
         </button>
       </div>
     </header>
+    <aside id="environment" aria-label="Environment Studio" hidden>
+      <div class="studio-heading"><h2>Environment</h2><button id="env-close" aria-label="Close environment">×</button></div>
+      <div id="env-options"></div>
+    </aside>
     <aside id="settings" aria-label="Rendering and sharing" hidden>
       <div class="studio-heading">
         <h2>The Living Garden</h2><button id="settings-close" aria-label="Close settings">×</button>
       </div>
+      <button id="guide-open">Help & shortcuts · ?</button>
       <label for="backend">Rendering engine</label>
       <select id="backend">
         <option value="auto">Auto</option><option value="webgpu">WebGPU</option><option value="webgl" selected>WebGL</option>
@@ -87,6 +115,7 @@
         <input id="composition-file" type="file" accept=".json,application/json" hidden>
         <input id="share-url" aria-label="Link to this composition" readonly hidden>
       </div>
+      <p class="share-note">Garden links save ages and settings. Flight paths restart from the seed.</p>
       <div id="share-info" role="status"></div>
     </aside>
     <div id="notice" role="status" hidden></div>
@@ -132,6 +161,18 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Add flower
           </button>
         </div>
+        <details id="ecosystem">
+          <summary>Living Garden · <span id="eco-count">0</span></summary>
+          <select id="eco-preset" aria-label="Living Garden preset"><option value="">Ecosystem presets…</option></select>
+          <div class="eco-row"><select id="eco-kind" aria-label="Butterfly variety"></select><button id="eco-add">+ Add</button></div>
+          <div id="eco-fields"></div>
+          <p id="eco-note"></p>
+          <details id="eco-advanced"><summary>Fine adjustments</summary>
+            <div class="eco-row">Wing tint <input id="eco-colour" aria-label="Wing tint" type="color"><button id="eco-original">Original</button></div>
+          </details>
+          <div class="eco-row"><button id="eco-pause">Pause</button><button id="eco-reset">Reset</button><button id="eco-clear">Clear butterflies</button></div>
+          <p id="eco-report"></p>
+        </details>
         <div id="objects" role="group" aria-label="Flowers in this garden"></div>
         <div id="inspector" hidden>
           <div class="object-title">
@@ -144,6 +185,9 @@
             </button>
           </div>
           <i id="instance-species"></i>
+          <div class="eco-row"><label><input type="checkbox" id="plant-grow"> Grow</label>
+            <input id="plant-age" type="range" min="0" max="1" step=".001" aria-label="Plant age"><output></output>
+          </div>
           <div id="position" role="group" aria-label="Position">Position</div>
           <div id="orientation" role="group" aria-label="Rotation in degrees">Rotation <span>°</span></div>
           <label class="adjust" for="scale">Scale<output for="scale"></output>
@@ -190,8 +234,37 @@
       </dialog>
     </section>
     <p id="status" role="status" hidden></p>
+    <aside id="welcome" hidden aria-label="Welcome to Florarium">
+      <strong>A living garden, drawn in light</strong>
+      <p>Explore a flower, arrange a garden or watch eight scenes in motion.</p>
+      <div><button id="try-tour">Try Showcase</button><button id="intro-help">Guide</button><button id="later" aria-label="Skip introduction">×</button></div>
+      <button id="dismiss-intro">Don’t show again</button>
+    </aside>
     <noscript>Enable JavaScript to view the flowers.</noscript>
   </main>
+  <dialog id="guide" aria-labelledby="guide-heading">
+    <div class="studio-heading"><h2 id="guide-heading">Florarium · Field guide</h2><button id="guide-close" aria-label="Close help">×</button></div>
+    <p><b>Flower Studio</b> · Select a species at the bottom. Open the sliders to change its colour, bloom or physics.</p>
+    <p><b>Garden Studio</b> · Add plants, drag to position, or drag the background to orbit. Expand Living Garden for butterflies, seasons and six editable examples.</p>
+    <p><b>Growth Studio</b> · Scrub through roots, shoots and bloom. Add your plant to a garden. The timings and pollination are illustrative.</p>
+    <p><b>Environment</b> · The sun button opens lighting, weather and camera paths. Choose Original for the classic black background. Bioluminescence is an artistic effect.</p>
+    <p><b>Wallpaper</b> · Frame a still or record a silent video. <b>Encyclopedia</b> · Study flowers and butterflies with source links.</p>
+    <p><b>Rendering</b> · The Florarium menu includes sharing and performance. WebGL is the compatibility default. WebGPU moves particle calculations to the GPU. Auto attempts WebGPU and falls back to WebGL.</p>
+    <p><b>Keys</b> · ← / → species · Space pause · S flower controls · E environment · C cinema · F fullscreen · ? help · Escape exit or restore controls. Use ⌘/Ctrl Z to undo garden edits.</p>
+    <button id="help-tour">Try Showcase</button>
+  </dialog>
+  <dialog id="tour" class="view" aria-label="Showcase">
+    <canvas id="tour-canvas" aria-label="Animated botanical scene"></canvas>
+    <p id="tour-status" role="status"></p>
+    <div id="tour-bar">
+      <button id="tour-prev" aria-label="Previous scene">‹</button>
+      <select id="tour-menu" aria-label="Scene"></select>
+      <button id="tour-next" aria-label="Next scene">›</button>
+      <button id="tour-play">Pause</button><button id="tour-edit">Open in Studio</button>
+      <button id="tour-full">Fullscreen</button><button id="tour-hide" title="Tap the scene or press Escape to restore">Hide</button>
+      <button id="tour-exit" aria-label="Exit showcase">×</button>
+    </div>
+  </dialog>
   <dialog id="paper" class="view" aria-labelledby="paper-title">
     <div class="view-bar">
       <h2 id="paper-title">Wallpaper Studio</h2>
@@ -243,6 +316,7 @@
           <legend>Atmosphere</legend>
           <div class="row">
             <select id="background" aria-label="Background">
+              <option value="environment">Environment</option>
               <option value="black">Solid black</option>
               <option value="solid">Custom colour</option>
               <option value="gradient">Gradient</option>
@@ -257,6 +331,23 @@
             <label><input id="vignette" type="checkbox">Vignette</label>
           </div>
         </fieldset>
+        <details id="video-options" class="movie-box">
+          <summary>Video settings</summary>
+          <label>Size & rate<select id="video-size"><option value="">Current canvas</option>
+            <option value="1920x1080x30">1080p · 30 fps</option><option value="1920x1080x60">1080p · 60 fps</option>
+            <option value="2560x1440x30">1440p · 30 fps</option><option value="3840x2160x30">4K · 30 fps</option>
+            <option value="1080x1920x30">Portrait · 30 fps</option><option value="3440x1440x30">Ultrawide · 30 fps</option>
+          </select></label>
+          <label>Format<select id="video-type"></select></label>
+          <label>Frame rate<select id="video-fps"><option>24</option><option selected>30</option><option>60</option></select></label>
+          <label>Seconds<input id="video-duration" type="number" min="1" max="60" value="6"></label>
+          <label>Quality<select id="video-quality"><option value=".07">Compact</option><option value=".15" selected>Balanced</option><option value=".26">High</option></select></label>
+          <label>Speed<select id="video-speed"><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+          <label><input type="checkbox" id="video-loop">Loop camera & blend ending</label>
+          <label><input type="checkbox" id="video-grow">Grow from the beginning</label>
+          <p>Choose a camera path below. Real-time capture can drop frames. Stay on this tab. Animated wallpaper playback may require another app.</p>
+        </details>
+        <details class="movie-box"><summary>Environment & camera</summary><div id="paper-env"></div></details>
         <fieldset>
           <legend>File</legend>
           <select id="format" aria-label="Image format">
@@ -266,8 +357,33 @@
           <label hidden>Quality<input id="quality" type="range" min="1" max="100" value="94"><output for="quality"></output></label>
         </fieldset>
       </div>
-      <div class="export-bar"><button id="export" disabled>Export wallpaper</button></div>
+      <div class="export-bar">
+        <div id="video-progress" hidden><progress max="1"></progress><button id="cancel-film">Cancel</button></div>
+        <p id="video-info" role="status"></p>
+        <button id="export" disabled>Export wallpaper</button>
+        <button id="record">Record video</button>
+      </div>
     </div>
+  </dialog>
+  <dialog id="development" aria-label="Growth Studio">
+    <header><h2>Growth Studio</h2><select id="growth-species" aria-label="Species"></select>
+      <details class="growth-light"><summary>Environment</summary><div id="growth-env"></div></details>
+      <button id="growth-open">Open mature flower</button><button id="growth-garden">Add to garden</button>
+      <button id="growth-hide" title="Tap the plant or press Escape to restore">Cinema</button>
+      <button id="growth-close" aria-label="Close Growth Studio">×</button>
+    </header>
+    <div id="growth-area"><canvas id="growth-canvas" aria-label="Developmental study. Drag to rotate, scroll to zoom."></canvas></div>
+    <footer>
+      <div id="growth-stage"></div>
+      <input type="range" id="growth-age" min="0" max="1" step=".001" aria-label="Growth progress">
+      <div id="milestones"></div>
+      <button id="growth-play">Play</button><button id="growth-replay">Replay</button>
+      <select id="growth-speed" aria-label="Growth speed"><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      <label><input type="checkbox" id="growth-roots" checked>Roots</label>
+      <label><input type="checkbox" id="growth-ground">Ground</label>
+      <label><input type="checkbox" id="growth-pan">Pan</label>
+      <label>Zoom <input type="range" id="growth-zoom" min=".6" max="4" step=".02"></label>
+    </footer>
   </dialog>
   <dialog id="book" class="view" aria-labelledby="book-title">
     <div class="view-bar">
@@ -276,8 +392,8 @@
       <button class="dismiss" aria-label="Close Botanical Encyclopedia" autofocus>×</button>
     </div>
     <div id="book-index">
-      <input type="search" id="book-search" placeholder="Find a plant or family" aria-label="Search by common name, scientific name or family">
-      <nav id="book-list" aria-label="Flower index"></nav>
+      <input type="search" id="book-search" placeholder="Plants & butterflies" aria-label="Search plants and butterflies by common name, scientific name or family">
+      <nav id="book-list" aria-label="Flowers and butterflies"></nav>
       <p id="no-results" hidden>No matching plants</p>
     </div>
     <div id="study">

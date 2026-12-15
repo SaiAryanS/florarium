@@ -1,6 +1,8 @@
+import { lightCode, precipitation } from '../cinema/light.js';
 // The input is the worker's packed 15- or 19-float stream. Storage reads
 // avoid the padding a WGSL struct containing several vec3 fields would add.
 export const shader = /* wgsl */ `
+${lightCode(true)}
 struct Draw {
   rotation: mat3x3f,
   lens: vec4f,       // focal length, aspect, vertical offset, brightness
@@ -11,7 +13,8 @@ struct Draw {
   targetTint: vec4f,
   targetState: vec4f,
   counts: vec4u,     // stride, submitted, source, target
-  offsets: vec4u,    // plant index, output base, garden, picking
+  offsets: vec4u,
+  sun: vec4f, warmth: vec4f, neon: vec4f, atmosphere: vec4f,    // plant index, output base, garden, picking
 }
 struct Plant {
   model: mat4x4f,
@@ -61,6 +64,20 @@ fn unfold(p: vec3f, bud: vec4f, arc: vec3f, bloom: f32) -> vec3f {
 }
 
 fn pose(index: u32, copy: u32) -> Pose {
+  if d.motion.x < 0.0 {
+    let start=index*15u;
+    let seed=vec4f(a[start],a[start+1],a[start+2],a[start+6]);
+    let rain=-d.motion.x-1.0;
+    let atmosphere=d.atmosphere;
+    let sun=d.sun;
+    let warmth=d.warmth;
+    let wind=d.wind.x;
+    let turbulence=d.wind.y;
+    let aspect=d.lens.y;
+    let height=d.motion.w*d.crop.y;
+    ${precipitation(true)}
+    return Pose(vec4f(xy*d.crop.xy+d.crop.zw,0.655-seed.z*0.3,1),vec4f(c*d.lens.w,alpha),radius);
+  }
   let plant = plants[d.offsets.x + copy];
   let bloom = plant.state.x;
   let time = plant.state.z;
@@ -86,6 +103,38 @@ fn pose(index: u32, copy: u32) -> Pose {
   var size = plant.state.w;
   var visibility = step(fract(s * 239.27), plant.state.y);
   if rank > 0.0 && rank <= plant.weather.y { visibility = 0.0; }
+  // Garden-only instance data. Zero bypasses all developmental effects.
+  let mode = plant.model[0].w;
+  if (d.offsets.z != 0u && mode < 0.0) {
+    if (bud.y > 0.0) {
+      let angle = mix(plant.model[1].w,plant.model[2].w,bud.y-1.0);
+      let wing = turn(angle*sign(p.x)) * p.xz;
+      p = vec3f(wing.x,p.y,wing.y);
+      if (ink.b > ink.r) { ink *= vec3f(0.84+0.27*sin(angle),0.84+0.28*cos(angle),1.05); }
+      if (plant.tint.a > 0.0) { ink = pigment(ink,1.0,plant.tint,1.0); }
+    }
+  }
+  if (d.offsets.z != 0u && mode > 0.0) {
+    let agePlant = mode-1.0;
+    let onset = plant.model[1].w;
+    if (rank < 0.0) {
+      let birth = fract(-rank);
+      let development = smoothstep(birth,birth+0.145,agePlant);
+      if (agePlant < birth) { visibility = 0.0; }
+      if (rank <= -2.0) {
+        p = mix(bud.yzw,p,development);
+        p.y += 0.27*sin(3.14159*development)*length(p-bud.yzw);
+        ink = mix(ink,vec3f(0.88,0.34,0.06)*ink.g,plant.model[2].w);
+      }
+      ink *= mix(vec3f(1.3,1.14,0.67),vec3f(1.0),development);
+    } else if (agePlant < onset+0.1) {
+      let expansion = smoothstep(onset,onset+0.1,agePlant);
+      if (s >= expansion || d.style.x < 1.0) { visibility = 0.0; }
+      p -= (1.0-expansion)*arc;
+      ink = mix(vec3f(0.22,0.38,0.09),ink,expansion);
+      size *= expansion;
+    }
+  }
   if progress > 0.0 {
     let j = (index % d.counts.w) * 15u;
     let other = vec3f(b[j], b[j+1], b[j+2]);
@@ -166,6 +215,8 @@ fn pose(index: u32, copy: u32) -> Pose {
   let xy = vec2f(q.x/d.lens.y, q.y + d.lens.z) * d.lens.x;
   // WebGPU clip depth runs from zero to w.
   let clip = vec4f(xy*d.crop.xy + d.crop.zw*w, (0.5 - 0.5*(q.z*0.15 + d.style.y))*w, w);
+  let tissue=select(bud.x,bud.y,d.offsets.z!=0u && mode<0.0);
+  ink=illuminate(ink,q,pos,tissue,s,d.wind.w,d.sun,d.warmth,d.neon,d.atmosphere);
   var rgba = vec4f(ink*d.lens.w, opacity * (1.0 - 0.45*tip));
   if d.offsets.w != 0u {
     if opacity < 0.01 { return hidden; }

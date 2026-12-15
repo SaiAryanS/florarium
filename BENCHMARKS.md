@@ -1,6 +1,56 @@
-# Florarium 3.0 · Rendering report
+# Florarium 3.4.0 · Rendering report
+
+## 3.4.0 Cinematic Environments
+
+Measured 15 December 2026 on an Apple M5 Mac using headless Brave (Chromium 159.0.0.0), a local static origin and a 1280 × 720 drawing buffer. The [combined benchmark](tests/life.html?cinema) exercises all eleven species, six living garden examples and eight environments on each backend before timing the scene below.
+
+The plants alternate between growing and mature with High physics quality, pollen and petals. The five butterfly species repeat in order. Monsoon Garden runs at High effects quality with moving sunlight, rain, mist, splashes, emission and 28 fireflies. Timings include the Canvas 2D composition calls, animation callback scheduling and a final renderer drain. There are 20 warm-up frames and 100 timed frames per row with a fixed 1/60 second simulation delta. The measurements do not isolate GPU time or force a screen presentation.
+
+| Plants | Butterflies | WebGL FPS | ms/frame | Draws | WebGPU FPS | ms/frame | Draws |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 5 | 59.9 | 16.70 | 27 | 60.0 | 16.66 | 27 |
+| 5 | 20 | 59.9 | 16.69 | 27 | 60.0 | 16.67 | 27 |
+| 5 | 50 | 24 limit | — | — | 60.0 | 16.67 | 27 |
+| 10 | 20 | 60.0 | 16.68 | 42 | 60.0 | 16.66 | 27 |
+
+Both paths approached the 60 Hz callback ceiling. The ten-plant, twenty-butterfly 3840 × 2160 PNG took **184.2 ms on WebGL** and **250.1 ms on WebGPU** (median of three after one warm-up, through PNG blob generation). The measured WebGPU export includes texture readback. These results cannot predict performance on other devices or establish which renderer is faster overall.
+
+### Export and regression checks
+
+- Played one-second WebGPU flower clips in Brave at 640 × 360, targeting 30 fps. Browser decoding and container markers confirmed VP9 WebM (1.000 s), real-time H.264/avc1 MP4 (1.013 s) and real-time VP8 WebM (0.978 s). Real-time duration and capture cadence can vary.
+- Recorded and decoded 1920 × 1080 VP9 garden and growth clips with five plants and five visitors, and a 3840 × 2160 VP9 WebGL lily clip with Winter Silence. Also decoded VP9 exports at 1920 × 1080 (60 fps requested), 2560 × 1440, 1080 × 1920 and 3440 × 1440. Checked cancellation and preview recovery. These are short smoke tests. Sustained 4K, all combinations of encoder settings and external wallpaper players remain unverified.
+- The [image and reference suite](tests/views.html) passed 5120 × 1440 and 3440 × 1440 PNG, 781 × 1353 JPEG and WebP, all eleven plant entries and return to the source studio.
+- Checked actual browser renders of the eight environments, Showcase, camera paths, time controls, weather, firefly motion, Growth and Wallpaper. Tested shared environment restoration, local preference isolation, fullscreen and emulated touch at 390 × 844. Inspected a 768 × 1024 tablet layout.
+- The WebGL gallery, shared geometry, picking, renderer switching, fallback, deliberate device loss and buffer disposal passed. The [effects-off comparison](tests/parity.html) returned a maximum mean absolute RGB difference of 4.562 / 255 across backends, matching the previous maximum. This is a cross-renderer comparison.
+- Physics soak covered 108,000 fixed steps per backend. The seeded ecosystem test exercised 50 agents twice for 400 simulated seconds. The clock test covers sync, hold, midnight, validated preset round trips and camera loops.
+- Current testing covers one Mac and one Chromium browser. Physical mobile devices, Safari, Firefox, Windows, Linux, screen readers, long video sessions and public hosting remain untested for this release. Measurements below are historical.
+
+## Earlier runs
 
 Measured on 14 December 2026 on the same Apple M5 Mac with Safari 27.2 and Brave in headless Chromium 159 mode. The [benchmark](tests/benchmark.html) runs in the browser on a local static origin. [Run instructions](README.md#benchmarks-and-validation) cover reproduction.
+
+## Phase 3.3 Living Garden
+
+Measured 15 December 2026 on the local arm64 Mac in headless Brave, Chromium 159.0.0.0. The [browser harness](tests/life.html?run) draws 1280 × 720 with a fixed simulation delta of 1/60 second, 20 warm-up frames, 100 timed animation callbacks and a final queue drain. The scene cycles through lily, rose, lotus, sunflower and moth orchid. Alternating plants develop from 62% age while mature neighbours emit pollen and petals at High physics quality. The flock repeats the five species in collection order. All listed populations remained active.
+
+| Plants | Butterflies | WebGL FPS | WebGL ms/frame | WebGL draws | WebGPU FPS | WebGPU ms/frame | WebGPU draws |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 5 | 60.0 | 16.68 | 26 | 60.0 | 16.67 | 26 |
+| 5 | 20 | 60.0 | 16.67 | 26 | 60.0 | 16.67 | 26 |
+| 5 | 50 | capped | — | — | 60.0 | 16.67 | 26 |
+| 10 | 20 | 59.9 | 16.69 | 41 | 60.0 | 16.68 | 26 |
+
+The WebGL budget is 24 agents. With ANGLE instancing enabled, the five-plant, twenty-agent case fell from 56 draws in the preliminary run to 26. These timings include the browser's refresh cadence. They give no estimate of unconstrained throughput, energy use or mobile performance.
+
+The ten-plant, twenty-butterfly scene took **99.9 ms on WebGL** and **137.5 ms on WebGPU** for a 3840 × 2160 PNG, median of three warm samples after one discarded export. The interval includes tiled rendering, readback, black-background compositing and PNG encoding. It excludes model loading and saving to disk.
+
+### Checks and observations
+
+- Both backends drew six developmental samples for each of the eleven species and all six living presets. The harness checked pollen sites, WebGL errors, active counts, nonempty exports and tracked buffer cleanup. The [visual review](tests/studies.html) pairs intermediate and mature plants and two wing poses per butterfly. Close-ups informed a second pass on forewing width and the gap between wing pairs.
+- The [seeded soak](tests/life.mjs) exercised all seven flight states in 120 simulated seconds. One Monarch between two sunflowers made 12 visits and 11 transfers. These are deterministic software checks, with no biological rate interpretation. Two 50-agent runs over 400 simulated seconds each stayed within bounds and ended at identical positions. The test also checks removal, old compositions, preset round trips, season profiles and pause.
+- The existing WebGL gallery, renderer switching and device-loss recovery, wallpaper and encyclopedia suite, and physics checks passed. The paired WebGL/WebGPU comparison reported a largest mean absolute RGB difference of 4.562 out of 255. This compares backends, without establishing pixel identity against a previous release.
+- Browser inspection covered the growth timeline, a touch transfer to Garden Studio at 390 × 844, a paused editable preset with six butterflies, local settings, URL restoration, switching both ways and a frozen wallpaper preview. The initial mobile layout overflowed horizontally. Constraining the grid let the transfer button fit and the touch retest succeeded.
+- These runs used a desktop browser with touch emulation. Physical mobile devices, Safari and long-duration battery behaviour remain unmeasured for Phase 3.3. The long agent test runs the simulation independently of drawing.
 
 ## Phase 3.2 environmental physics
 

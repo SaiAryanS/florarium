@@ -27,6 +27,7 @@ export function setupDiagnostics(active, change) {
       'Simulation buffers': (simulation.bytes / 1048576).toFixed(2) + ' MiB',
       'Tracked buffers': stats.buffers,
       'Buffer allocations': (stats.bytes / 1048576).toFixed(2) + ' MiB',
+      ...(stats.ecosystem?{'Butterfly instances':stats.butterflies,...stats.ecosystem}:{}),
       Canvas: canvas.width + ' × ' + canvas.height, 'Device pixel ratio': devicePixelRatio,
     };
     frames = elapsed = 0;

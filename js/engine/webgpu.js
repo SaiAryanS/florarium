@@ -1,3 +1,5 @@
+import { dark, drops, lighting, weather } from '../cinema/environment.js';
+import { lifeAssets } from '../life/render.js';
 import { createSimulation } from '../physics/simulation.js';
 import { particlePrograms } from '../physics/gpu.js';
 import { shader } from './wgsl.js';
@@ -38,7 +40,7 @@ export async function requestGPU(onFailure) {
     const module = device.createShaderModule({ code: shader, label: 'Florarium' });
     const both = GPUShaderStage.VERTEX | GPUShaderStage.COMPUTE;
     const input = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: both, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 192 } },
+      { binding: 0, visibility: both, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 256 } },
       ...[1, 2, 3].map(binding => ({ binding, visibility: both, buffer: { type: 'read-only-storage' } })),
     ] });
     const output = device.createBindGroupLayout({ entries: [
@@ -88,7 +90,7 @@ export function createWebGPU(canvas, gpu, print = false) {
   const { device, programs, format } = gpu;
   const context = print ? null : canvas.getContext('webgpu');
   if (!print && !context) throw new Error('Could not create a WebGPU canvas.');
-  context?.configure({ device, format, alphaMode: 'opaque' });
+  context?.configure({ device, format, alphaMode: 'premultiplied' });
   const simulation = createSimulation({ gpu });
   const stats = { buffers: 0, bytes: 0 };
   const buffers = new Set();
@@ -122,6 +124,7 @@ export function createWebGPU(canvas, gpu, print = false) {
     if (!data?.length) return { count: 0 };
     return { buffer: allocate(data.byteLength, usages.STORAGE, data), stride, count: data.length / stride };
   }
+  const life = lifeAssets(upload,dispose);
   function upload({ points, lines, fibers, falling, organs }) {
     return { points: { ...batch(points, STRIDE), organs }, lines: batch(lines, STRIDE),
       fibers: batch(fibers, FIBER_STRIDE), falling: batch(falling, FIBER_STRIDE) };
@@ -154,7 +157,7 @@ export function createWebGPU(canvas, gpu, print = false) {
     let entry = groups.get(a);
     if (entry?.b === b) return entry.group;
     const group = device.createBindGroup({ layout: gpu.input, entries: [
-      { binding: 0, resource: { buffer: uniform, size: 192 } },
+      { binding: 0, resource: { buffer: uniform, size: 256 } },
       { binding: 1, resource: { buffer: a.buffer } },
       { binding: 2, resource: { buffer: b.buffer } },
       { binding: 3, resource: { buffer: instances } },
@@ -218,8 +221,16 @@ export function createWebGPU(canvas, gpu, print = false) {
   function startTile(w, h, width, height, x, y, brightness) {
     viewport = { w, h, crop: crop(w, h, width, height, x, y), brightness };
   }
+  let climate, rainBatch, snowBatch;
   function drawScene(frame, jobs, count, pick) {
+    const light=lighting(climate);
+    const storm=!pick&&weather(climate);
+    if(storm){
+      const stream=storm.rain ? rainBatch??=batch(drops(true),STRIDE) : snowBatch??=batch(drops(false),STRIDE);
+      job(jobs,[{item:{},time:0,size:1}],{swing:storm.rain?-2:-1},stream,'overlay',1,0,{count:storm.count,storm:true});
+    }
     const port = pick ?? viewport;
+    port.light=light?.uniforms??dark;
     const { w, h } = port;
     if (!pick && (target?.w !== w || target.h !== h)) {
       target?.destroy();
@@ -245,7 +256,9 @@ export function createWebGPU(canvas, gpu, print = false) {
       floats.set([frame.focal, frame.aspect, frame.offset, port.brightness], off + 12);
       floats.set(port.crop, off + 16);
       floats.set([view.swing ?? 0, view.breeze ?? 1, w, h], off + 20);
-      floats.set(simulation.enabled ? [0,0,0] : frame.wind, off + 24);
+      floats.set(port.light,off+48);
+      floats.set(job.storm?[light.wind,climate.turbulence,0]:simulation.enabled ? [0,0,0] : frame.wind, off + 24);
+      floats[off + 27]=view.signal ?? 0;
       floats.set([job.alpha, job.bias, job.progress ?? 0, job.pollen ? 1 : 0], off + 28);
       floats.set(tint(destination?.colour), off + 32);
       floats.set([destination?.bloom ?? 1, destination?.density ?? 1], off + 36);
@@ -281,7 +294,7 @@ export function createWebGPU(canvas, gpu, print = false) {
     const pass = command.beginRenderPass({
       colorAttachments: [{
         view: dest.msaa?.createView() ?? output, resolveTarget: dest.msaa ? output : undefined,
-        loadOp: 'clear', storeOp: dest.msaa ? 'discard' : 'store', clearValue: [0, 0, 0, print || pick ? 0 : 1],
+        loadOp: 'clear', storeOp: dest.msaa ? 'discard' : 'store', clearValue: [0, 0, 0, print || pick || light ? 0 : 1],
       }],
       depthStencilAttachment: {
         view: dest.depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard',
@@ -329,7 +342,7 @@ export function createWebGPU(canvas, gpu, print = false) {
       if (!weight) return;
       const copies = items(item);
       if (falling && !simulation.enabled) job(jobs, copies, frame, geometry.falling, 'overlay', weight * smooth(0.8, 1, item.bloom ?? 1));
-      lines(jobs, copies, { ...style, swing: frame.swing, breeze: frame.breeze }, geometry, weight);
+      lines(jobs, copies, { ...style, signal:frame.signal, swing: frame.swing, breeze: frame.breeze }, geometry, weight);
       if (item.pollen && !simulation.enabled) {
         pollen ??= batch(pollenVertices(), STRIDE);
         job(jobs, copies, frame, pollen, 'overlay', 0.84 * weight, 0, { pollen: true });
@@ -342,18 +355,20 @@ export function createWebGPU(canvas, gpu, print = false) {
 
   function drawGarden(items, camera, time, pick) {
     const { fraction, size } = gardenFrame(items.length, camera, canvas.height);
+    items = pick ? items : life.draw(items,camera);
+    if(!pick)stats.butterflies=items.reduce((n,item)=>n+(item.insect?1:0),0);
     const grouped = new Map();
     let count = 0;
     for (const [i, item] of items.entries()) {
       if (!item.scene) continue;
-      count++;
+      if(!item.extra)count++;
       if (!grouped.has(item.scene)) grouped.set(item.scene, []);
       grouped.get(item.scene).push({ item, id: i + 1, time: time + item.phase, size: size(item.flower.view ?? {}, item.scale) });
     }
     const jobs = [], strokes = [];
     for (const [scene, copies] of grouped) {
       const view = copies[0].item.flower.view ?? {};
-      job(jobs, copies, view, scene.points, 'opaque', 1, 0, { count: Math.ceil(scene.points.count * fraction) });
+      job(jobs, copies, view, scene.points, 'opaque', 1, 0, { count: Math.ceil(scene.points.count * (copies[0].item.extra ? 1 : fraction)) });
       if (!simulation.enabled && scene.falling?.count) job(jobs, copies.filter(({ item }) => item.bloom >= 1), view, scene.falling, 'opaque');
       lines(strokes, copies, view, scene);
     }
@@ -395,6 +410,7 @@ export function createWebGPU(canvas, gpu, print = false) {
   }
 
   function destroy() {
+    life.clear();
     simulation.clear();
     closed = true;
     target?.destroy();
@@ -404,7 +420,7 @@ export function createWebGPU(canvas, gpu, print = false) {
   }
 
   if (!print) resize();
-  return { name: 'WebGPU', gpu, simulation, upload, dispose, draw, drawGarden, pickGarden, resize,
+  return {set environment(value){climate=value;},name: 'WebGPU', gpu, simulation, life, upload, dispose, draw, drawGarden, pickGarden, resize,
     startTile, copyTile, tileLimit: Math.min(2048, device.limits.maxTextureDimension2D), stats, destroy,
     check() { if (closed) throw new Error('This render surface was closed.'); },
     async idle() { await device.queue.onSubmittedWorkDone(); },

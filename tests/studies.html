@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><title>Florarium | Development studies</title>
+<style>body{background:black;color:#9bf3cf;font:13px system-ui;margin:0}main{display:grid;grid-template-columns:repeat(4,1fr)}canvas{width:100%;display:block}figure{margin:0}</style>
+<main></main><pre>Rendering…</pre>
+<script type="module">
+import { flowers } from '../js/flowers/index.js';
+import { defaultCamera, previewScene } from '../js/engine/preview.js';
+import { develop } from '../js/life/growth.js';
+import { updateModel } from '../js/engine/garden-pass.js';
+import { butterflies } from '../js/life/butterflies.js';
+
+async function study(flower){
+  const figure=document.createElement('figure');
+  figure.textContent=flower.name;
+  document.querySelector('main').append(figure);
+  const out=document.createElement('canvas');
+  out.width=560;out.height=300;
+  figure.append(out);
+  const ctx=out.getContext('2d');
+  const item={flower,matrix:new Float32Array(16),x:0,y:.65,z:0,scale:.92,rx:0,ry:0,rz:0,phase:0,baseBloom:1};
+  updateModel(item);
+  const source={items:flower.insect?[]:[item],time:0,yaw:0,pitch:0,zoom:1};
+  const preview=await new Promise((resolve,reject)=>{
+    const scene=previewScene(source,()=>resolve(scene),reject);
+  });
+  try{
+    for(const i of [0,1]){
+      const age=i?1:.55;
+      if(!flower.insect)develop(item,age);
+      source.extras=flower.insect?[{id:flower.id,study:true,size:2.66,fore:i?1:.1,hind:i?.82:.18}]:
+        [{id:'root/'+flower.id,matrix:item.matrix,age}];
+      const frame=document.createElement('canvas');
+      await preview.render(frame,420,450,defaultCamera());
+      ctx.drawImage(frame,i*280,0,280,300);
+    }
+  }finally{preview.close();}
+}
+try{
+  for(const f of [...flowers,...butterflies])await study(f);
+  document.querySelector('pre').textContent='Complete';
+}catch(e){document.querySelector('pre').textContent='FAIL '+e.message;}
+</script></html>

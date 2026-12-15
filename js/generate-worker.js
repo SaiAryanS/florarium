@@ -1,10 +1,11 @@
+import { schedule } from './life/growth.js';
 import { generateFlower, STRIDE } from './engine/geometry.js';
 import { randomSource } from './engine/math.js';
 import { flowers } from './flowers/index.js';
 
 // Only this worker needs the generators. Send the UI the small serializable
 // part of each definition once, independently of the geometry buffers.
-self.postMessage({ catalog: flowers.map(({ id, name, species, view }) => ({ id, name, species, view })) });
+self.postMessage({ catalog: flowers.map(({ id, name, species, view },i) => ({ id, name, species, view:{...view,signal:i+1} })) });
 
 // Garden views need fewer points per plant. Interleave four evenly
 // distributed subsets so shorter draw calls still cover the entire plant.
@@ -31,6 +32,7 @@ self.onmessage = ({ data }) => {
   const flower = flowers.find(entry => entry.id === id);
   const organs = {};
   const geometry = generateFlower(flower, flower.seed, organs);
+  if (data.garden) schedule(geometry,id);
   if (data.garden) geometry.points = gardenPoints(geometry.points);
   const transfers = [...Object.values(geometry), ...organs.petals].map(batch => batch.buffer);
   self.postMessage({ id, geometry: { ...geometry, organs } }, transfers);
